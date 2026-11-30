@@ -85,7 +85,11 @@ pub struct SetupStatus {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ProtectionLevel {
+    /// Every profile that is on has a verified exit IP different from the host ISP IP.
     Protected,
+    /// At least one profile is on but the host ISP IP could not be measured, so the
+    /// "exit differs from ISP" check proved nothing (flow rule §4.5: never silent).
+    Unverified,
     Unsafe,
     Idle,
 }
@@ -135,6 +139,7 @@ pub fn build_profile_views(core: &HubCore) -> ProfileViews {
 
     let mut unsafe_reason: Option<String> = None;
     let mut active_count = 0usize;
+    let mut unverified = false;
 
     let profiles: Vec<ProfileCardView> = core
         .browser_profiles
@@ -164,9 +169,13 @@ pub fn build_profile_views(core: &HubCore) -> ProfileViews {
                     ));
                 }
             }
-            match state {
-                RunState::On | RunState::Preparing => active_count += 1,
-                _ => {}
+            // Only a profile that is actually on (verified, opened) counts as protected;
+            // one that is still starting has proven nothing yet.
+            if state == RunState::On {
+                active_count += 1;
+                if exit.as_ref().is_some_and(|e| !e.isp_known) {
+                    unverified = true;
+                }
             }
             if state == RunState::Error && unsafe_reason.is_none() {
                 if let Some(e) = &error {
@@ -208,6 +217,11 @@ pub fn build_profile_views(core: &HubCore) -> ProfileViews {
 
     let protection = match unsafe_reason {
         Some(reason) => ProtectionView { level: ProtectionLevel::Unsafe, reason, active_count },
+        None if active_count > 0 && unverified => ProtectionView {
+            level: ProtectionLevel::Unverified,
+            reason: "isp_ip_unknown".to_string(),
+            active_count,
+        },
         None if active_count > 0 => {
             ProtectionView { level: ProtectionLevel::Protected, reason: String::new(), active_count }
         }
@@ -309,10 +323,16 @@ pub fn ensure_slot_for_profile(
                 .iter_mut()
                 .find(|s| s.id == id)
                 .ok_or_else(|| "Slot vanished".to_string())?;
+            let reused = slot.linked_profile_id == profile_id && slot.linked_profile_provider == provider;
+            // Rename only slots this flow named itself ("<profile> • <CC>"); an adopted slot keeps
+            // the name the owner gave it (e.g. "MY • Malaysia - Kuala Lumpur").
+            let old_auto = format!("{} • {}", profile_name, slot.country_code.to_ascii_uppercase());
+            if reused && slot.name == old_auto {
+                slot.name = slot_name;
+            }
             slot.linked_profile_id = profile_id.to_string();
             slot.linked_profile_name = profile_name;
             slot.linked_profile_provider = provider;
-            slot.name = slot_name;
             apply_location(slot, &location);
             id
         }
@@ -348,6 +368,13 @@ pub fn ensure_slot_for_profile(
 // ---------------------------------------------------------------------------
 // Real environment for the orchestrator
 // ---------------------------------------------------------------------------
+
+/// Connections accepted so far on the running slot listening on `port`; None if not running.
+fn slot_connections(core: &HubCore, port: u16) -> Option<u64> {
+    let slot = core.persisted.slots.iter().find(|s| s.port == port)?;
+    let handle = core.runtimes.get(&slot.id)?.proxy_handle.as_ref()?;
+    Some(handle.metrics.total_connections.load(Ordering::Relaxed))
+}
 
 pub struct RealEnv {
     hub: SharedHub,
@@ -431,19 +458,22 @@ impl FlowEnv for RealEnv {
             Err(e) => return Verify::Failed(e),
         };
         let joined = tokio::task::spawn_blocking(move || {
-            let isp = host_isp_ip.or_else(|| detect_host_isp_ip_with_interface_blocking(isp_ipv4.as_deref()));
+            // Measure the host ISP IP fresh every time: a cached value may be stale (ISP IPs change),
+            // and a stale value would hide a leak. The cache is only a fallback for comparison.
+            let fresh = detect_host_isp_ip_with_interface_blocking(isp_ipv4.as_deref());
+            let isp = fresh.clone().or(host_isp_ip);
             let egress = check_slot_egress_blocking(port, isp.as_deref());
-            (isp, egress)
+            (fresh, isp, egress)
         })
         .await;
-        let (isp, egress) = match joined {
+        let (fresh, _isp, egress) = match joined {
             Ok(v) => v,
             Err(e) => return Verify::Failed(format!("Egress check task failed: {e}")),
         };
 
         if let Ok(mut g) = self.hub.lock() {
-            if isp.is_some() {
-                g.host_isp_ip = isp.clone();
+            if fresh.is_some() {
+                g.host_isp_ip = fresh.clone();
             }
             let slot_id = g.persisted.slots.iter().find(|s| s.port == port).map(|s| s.id.clone());
             if let Some(rt) = slot_id.and_then(|id| g.runtimes.get_mut(&id)) {
@@ -456,7 +486,8 @@ impl FlowEnv for RealEnv {
             country: egress.country.clone(),
             city: egress.city.clone(),
             latency_ms: egress.latency_ms,
-            isp_known: isp.is_some(),
+            // Only a fresh measurement counts as "known"; a cached one is comparison-only.
+            isp_known: fresh.is_some(),
         };
         match egress.leak_status {
             LeakStatus::Safe => Verify::Safe(info),
@@ -467,6 +498,30 @@ impl FlowEnv for RealEnv {
                 egress.error_message
             }),
         }
+    }
+
+    fn traffic_baseline(&self, port: u16) -> u64 {
+        self.hub
+            .lock()
+            .map(|g| slot_connections(&g, port).unwrap_or(0))
+            .unwrap_or(0)
+    }
+
+    async fn wait_for_proxy_traffic(&self, port: u16, baseline: u64) -> bool {
+        // AdsPower opens its IP-check page through the profile's proxy within seconds of launch.
+        const POLL: std::time::Duration = std::time::Duration::from_millis(500);
+        const LIMIT: std::time::Duration = std::time::Duration::from_secs(25);
+        let started = std::time::Instant::now();
+        while started.elapsed() < LIMIT {
+            match self.hub.lock().map(|g| slot_connections(&g, port)) {
+                Ok(Some(n)) if n > baseline => return true,
+                Ok(Some(_)) => {}
+                // Slot or runtime gone: the tunnel died, nothing can flow.
+                Ok(None) | Err(_) => return false,
+            }
+            tokio::time::sleep(POLL).await;
+        }
+        false
     }
 
     async fn stop_tunnel(&self, profile_id: &str) {
@@ -548,6 +603,24 @@ pub async fn set_profile_country(
     Ok(guard.build_snapshot())
 }
 
+/// Run `fut` on its own task so a panic inside it surfaces as a `JoinError` and becomes an
+/// Error result, instead of leaving the profile stuck in `Preparing` forever.
+async fn guarded<T: Send + 'static>(
+    fut: impl std::future::Future<Output = Result<T, FlowError>> + Send + 'static,
+    step: FlowStep,
+) -> Result<T, FlowError> {
+    match tauri::async_runtime::spawn(fut).await {
+        Ok(res) => res,
+        Err(e) => Err(FlowError::new(step, ErrorKind::Internal, format!("Background task failed: {e}"))),
+    }
+}
+
+/// A poisoned lock only means another task panicked; the run registry is still usable and
+/// must stay writable so a stuck `Preparing` can be cleared.
+fn lock_recovering(hub: &SharedHub) -> std::sync::MutexGuard<'_, HubCore> {
+    hub.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 #[tauri::command]
 pub async fn start_profile(
     profile_id: String,
@@ -562,11 +635,29 @@ pub async fn start_profile(
         if !guard.browser_profiles.iter().any(|p| p.id == profile_id) {
             return Err("Unknown profile: refresh the profile list first".to_string());
         }
-        let country = linked_slot(&guard, provider, &profile_id)
-            .map(|s| s.country_code.clone())
-            .filter(|c| !c.trim().is_empty())
-            .ok_or_else(|| "Choose a country for this profile first".to_string())?;
+        let (country, slot_running) = {
+            let slot = linked_slot(&guard, provider, &profile_id);
+            let running = slot
+                .and_then(|s| guard.runtimes.get(&s.id))
+                .is_some_and(|rt| rt.status == SlotRuntimeStatus::Running);
+            let country = slot
+                .map(|s| s.country_code.clone())
+                .filter(|c| !c.trim().is_empty())
+                .ok_or_else(|| "Choose a country for this profile first".to_string())?;
+            (country, running)
+        };
         let key = run_key(provider, &profile_id);
+        // A run that still says On while its tunnel is gone is really an error: let the user retry.
+        if let Some(run) = guard.profile_runs.get_mut(&key) {
+            if run.state == RunState::On && !slot_running {
+                run.state = RunState::Error;
+                run.error = Some(FlowError::new(
+                    FlowStep::Tunnel,
+                    ErrorKind::TunnelFailed,
+                    "The tunnel stopped while the profile was on",
+                ));
+            }
+        }
         let cancel = begin_run(&mut guard.profile_runs, &key).map_err(|e| e.detail)?;
         let env = RealEnv {
             hub: Arc::clone(&hub),
@@ -575,16 +666,16 @@ pub async fn start_profile(
             key,
             cancel,
         };
-        (env, country)
+        (Arc::new(env), country)
     };
 
     let hub_task = Arc::clone(&hub);
     tauri::async_runtime::spawn(async move {
-        let res = run_start(&env, &profile_id, &country).await;
-        if let Ok(mut g) = hub_task.lock() {
-            if let Some(run) = g.profile_runs.get_mut(&env.key) {
-                apply_start_result(run, res);
-            }
+        let (run_env, pid) = (Arc::clone(&env), profile_id);
+        let res = guarded(async move { run_start(&*run_env, &pid, &country).await }, FlowStep::Preflight).await;
+        let mut g = lock_recovering(&hub_task);
+        if let Some(run) = g.profile_runs.get_mut(&env.key) {
+            apply_start_result(run, res);
         }
     });
 
@@ -600,7 +691,7 @@ pub async fn stop_profile(
     check_ids(&profile_id)?;
     let hub: SharedHub = Arc::clone(&state);
 
-    let env = {
+    let (env, close_browser) = {
         let mut guard = hub.lock().map_err(|_| "State lock poisoned".to_string())?;
         let provider = guard.persisted.settings.browser_provider;
         let key = run_key(provider, &profile_id);
@@ -609,27 +700,36 @@ pub async fn stop_profile(
         if request_cancel(&guard.profile_runs, &key) {
             return Ok(guard.build_snapshot());
         }
+        let creds = browser_creds_of(&guard);
         let Some(run) = guard.profile_runs.get_mut(&key) else {
             return Ok(guard.build_snapshot());
         };
         if run.state == RunState::Off {
             return Ok(guard.build_snapshot());
         }
+        // A run that failed before it ever touched the browser must not close one the user
+        // opened by hand: only close when the failure happened at or after the assign step.
+        let close_browser = match (&run.state, &run.error) {
+            (RunState::Error, Some(e)) => {
+                !matches!(e.step, FlowStep::Preflight | FlowStep::Tunnel | FlowStep::VerifyIp)
+            }
+            _ => true,
+        };
         // On or Error: shutting down. Marked Preparing so a concurrent start is refused as Busy.
         run.state = RunState::Preparing;
         run.step = Some(FlowStep::CloseProfile);
         run.error = None;
         let cancel = Arc::clone(&run.cancel);
-        RealEnv { hub: Arc::clone(&hub), creds: browser_creds_of(&guard), provider, key, cancel }
+        (Arc::new(RealEnv { hub: Arc::clone(&hub), creds, provider, key, cancel }), close_browser)
     };
 
     let hub_task = Arc::clone(&hub);
     tauri::async_runtime::spawn(async move {
-        let res = run_stop(&env, &profile_id).await;
-        if let Ok(mut g) = hub_task.lock() {
-            if let Some(run) = g.profile_runs.get_mut(&env.key) {
-                apply_stop_result(run, res);
-            }
+        let (run_env, pid) = (Arc::clone(&env), profile_id);
+        let res = guarded(async move { run_stop(&*run_env, &pid, close_browser).await }, FlowStep::CloseProfile).await;
+        let mut g = lock_recovering(&hub_task);
+        if let Some(run) = g.profile_runs.get_mut(&env.key) {
+            apply_stop_result(run, res);
         }
     });
 
@@ -648,6 +748,7 @@ mod tests {
     use crate::profile_flow::ProfileRun;
     use crate::settings::PersistedState;
     use crate::surfshark::LocationType;
+    use crate::ActiveSlotRuntime;
     use std::collections::HashMap;
 
     const KEY44: &str = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
@@ -746,6 +847,7 @@ mod tests {
         assert_eq!(t.location.id, "my-a", "the slot's existing server is kept: fixed IP beats lower load");
         assert_eq!(core.persisted.slots.len(), 1, "no new slot created");
         assert_eq!(core.persisted.slots[0].linked_profile_id, "p1");
+        assert_eq!(core.persisted.slots[0].name, "slot-10801", "an adopted slot keeps the owner's name");
     }
 
     #[test]
@@ -823,6 +925,57 @@ mod tests {
         assert_eq!(v.countries.len(), 2);
         assert_eq!(v.countries[0].code, "MY");
         assert_eq!(v.setup.browser.state, LinkState::Ok);
+    }
+
+    fn running_runtime() -> ActiveSlotRuntime {
+        ActiveSlotRuntime {
+            proxy_handle: None,
+            wg_handle: None,
+            bound_adapter_name: String::new(),
+            bound_adapter_ip: String::new(),
+            status: SlotRuntimeStatus::Running,
+            status_detail: String::new(),
+            egress: None,
+        }
+    }
+
+    fn core_with_one_run(state: RunState, exit: Option<EgressInfo>) -> HubCore {
+        let own = wg_slot("slot-10801", 10801, "MY", "my-a", "p1", BrowserProvider::Adspower);
+        let mut core = core_with(vec![loc("my-a", "MY", "Malaysia", 3)], vec![own]);
+        core.persisted.settings.browser_provider = BrowserProvider::Adspower;
+        core.runtimes.insert("slot-10801".into(), running_runtime());
+        core.profile_runs.insert(
+            run_key(BrowserProvider::Adspower, "p1"),
+            ProfileRun { state, exit, ..ProfileRun::default() },
+        );
+        core
+    }
+
+    #[test]
+    fn a_profile_that_is_only_starting_is_not_protected() {
+        let core = core_with_one_run(RunState::Preparing, None);
+        let v = build_profile_views(&core);
+        assert!(matches!(v.protection.level, ProtectionLevel::Idle));
+        assert_eq!(v.protection.active_count, 0);
+    }
+
+    #[test]
+    fn on_with_measured_isp_is_protected_and_unknown_isp_is_unverified() {
+        let known = EgressInfo { exit_ip: "84.17.46.12".into(), isp_known: true, ..Default::default() };
+        let v = build_profile_views(&core_with_one_run(RunState::On, Some(known)));
+        assert!(matches!(v.protection.level, ProtectionLevel::Protected));
+        assert_eq!(v.profiles[0].state, RunState::On);
+
+        let unknown = EgressInfo { exit_ip: "84.17.46.12".into(), isp_known: false, ..Default::default() };
+        let v = build_profile_views(&core_with_one_run(RunState::On, Some(unknown)));
+        assert!(matches!(v.protection.level, ProtectionLevel::Unverified), "never silently 'protected'");
+    }
+
+    #[test]
+    fn slot_connections_is_none_unless_the_slot_runs_a_listener() {
+        let core = core_with_one_run(RunState::On, None);
+        assert_eq!(slot_connections(&core, 10801), None, "no proxy handle in this fake runtime");
+        assert_eq!(slot_connections(&core, 9999), None);
     }
 
     #[test]

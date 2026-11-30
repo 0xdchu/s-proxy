@@ -65,6 +65,10 @@ pub enum ErrorKind {
     CloseFailed,
     Busy,
     Cancelled,
+    /// The profile opened but no traffic reached our tunnel: it uses another proxy or none.
+    ProxyNotUsed,
+    /// A background task died unexpectedly.
+    Internal,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -146,6 +150,34 @@ pub trait FlowEnv: Sync {
     fn assign_proxy(&self, profile_id: &str, port: u16) -> impl Future<Output = Result<(), String>> + Send;
     fn open_profile(&self, profile_id: &str) -> impl Future<Output = Result<(), String>> + Send;
     fn close_profile(&self, profile_id: &str) -> impl Future<Output = Result<(), String>> + Send;
+    /// Connections accepted so far on the slot's local proxy port (baseline before opening).
+    fn traffic_baseline(&self, port: u16) -> u64;
+    /// True once the slot's proxy accepted a new connection after `baseline`: proof that the
+    /// opened profile really goes through our tunnel (AdsPower may keep a `proxyid` that
+    /// overrides what we assigned, and its API cannot read the proxy back).
+    fn wait_for_proxy_traffic(&self, port: u16, baseline: u64) -> impl Future<Output = bool> + Send;
+}
+
+/// Loopback, private, link-local, CGNAT, unspecified and IPv6 unique-local/link-local addresses
+/// can never be a VPN exit; reading one means the probe did not see the real exit.
+pub fn is_non_public_ip(ip: &str) -> bool {
+    use std::net::IpAddr;
+    match ip.trim().parse::<IpAddr>() {
+        Err(_) => true,
+        Ok(IpAddr::V4(v4)) => {
+            let o = v4.octets();
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                || v4.is_broadcast()
+                || (o[0] == 100 && (64..=127).contains(&o[1]))
+        }
+        Ok(IpAddr::V6(v6)) => {
+            let seg0 = v6.segments()[0];
+            v6.is_loopback() || v6.is_unspecified() || (seg0 & 0xfe00) == 0xfc00 || (seg0 & 0xffc0) == 0xfe80
+        }
+    }
 }
 
 fn cancelled_err(step: FlowStep) -> FlowError {
@@ -199,6 +231,10 @@ pub async fn run_start<E: FlowEnv>(
 
         env.report(FlowStep::VerifyIp);
         let failure = match env.verify_egress(tunnel.port).await {
+            Verify::Safe(info) if is_non_public_ip(&info.exit_ip) => (
+                ErrorKind::IpUnverifiable,
+                format!("exit {:?} is not a public address", info.exit_ip),
+            ),
             Verify::Safe(info) => break (tunnel, info),
             Verify::Leak(info) => (
                 ErrorKind::IpLeak,
@@ -225,6 +261,11 @@ pub async fn run_start<E: FlowEnv>(
 
     // 4. AssignProxy (the profile must be closed first: docs don't say a running browser picks up a new proxy)
     env.report(FlowStep::AssignProxy);
+    // Checked BEFORE closing anything: a cancel must not close a browser the user had open.
+    if env.cancelled() {
+        env.stop_tunnel(profile_id).await;
+        return Err(cancelled_err(FlowStep::AssignProxy));
+    }
     if can_open {
         match env.is_profile_open(profile_id).await {
             Ok(false) => {}
@@ -244,16 +285,12 @@ pub async fn run_start<E: FlowEnv>(
             }
         }
     }
-    if env.cancelled() {
-        env.stop_tunnel(profile_id).await;
-        return Err(cancelled_err(FlowStep::AssignProxy));
-    }
     if let Err(d) = env.assign_proxy(profile_id, tunnel.port).await {
         env.stop_tunnel(profile_id).await;
         return Err(FlowError::new(FlowStep::AssignProxy, ErrorKind::AssignFailed, d));
     }
 
-    // 5. OpenProfile
+    // 5. OpenProfile, then prove the profile really uses our tunnel.
     let mut opened = false;
     if can_open {
         if env.cancelled() {
@@ -261,12 +298,28 @@ pub async fn run_start<E: FlowEnv>(
             return Err(cancelled_err(FlowStep::OpenProfile));
         }
         env.report(FlowStep::OpenProfile);
+        let baseline = env.traffic_baseline(tunnel.port);
         if let Err(d) = env.open_profile(profile_id).await {
             // A slow browser may still come up after a reported failure: close it best-effort,
             // then drop the tunnel (a late browser would then have no network, fail-closed).
             let _ = env.close_profile(profile_id).await;
             env.stop_tunnel(profile_id).await;
             return Err(FlowError::new(FlowStep::OpenProfile, ErrorKind::OpenFailed, d));
+        }
+        // The browser is open now: from here every failure closes it before dropping the tunnel.
+        if env.cancelled() {
+            let _ = env.close_profile(profile_id).await;
+            env.stop_tunnel(profile_id).await;
+            return Err(cancelled_err(FlowStep::OpenProfile));
+        }
+        if !env.wait_for_proxy_traffic(tunnel.port, baseline).await {
+            let _ = env.close_profile(profile_id).await;
+            env.stop_tunnel(profile_id).await;
+            return Err(FlowError::new(
+                FlowStep::OpenProfile,
+                ErrorKind::ProxyNotUsed,
+                "No traffic from the opened profile reached the tunnel; it may use another proxy or none",
+            ));
         }
         opened = true;
     }
@@ -280,11 +333,16 @@ pub async fn run_start<E: FlowEnv>(
     })
 }
 
-/// Tắt: close the browser first, then ALWAYS stop the tunnel (even if closing failed:
+/// Tắt: close the browser first (unless `close_browser` is false: a run that failed before it
+/// ever touched the browser must not close one the user opened by hand), then ALWAYS stop the tunnel (even if closing failed:
 /// a profile still open then loses its proxy, which is fail-closed).
-pub async fn run_stop<E: FlowEnv>(env: &E, profile_id: &str) -> Result<(), FlowError> {
+pub async fn run_stop<E: FlowEnv>(
+    env: &E,
+    profile_id: &str,
+    close_browser: bool,
+) -> Result<(), FlowError> {
     let mut close_err = None;
-    if env.can_open_auto() {
+    if close_browser && env.can_open_auto() {
         env.report(FlowStep::CloseProfile);
         if let Err(d) = env.close_profile(profile_id).await {
             close_err = Some(d);
@@ -647,6 +705,13 @@ mod tests {
             self.push("open");
             if self.fail.contains("open") { Err("code -1".into()) } else { Ok(()) }
         }
+        fn traffic_baseline(&self, _port: u16) -> u64 {
+            0
+        }
+        async fn wait_for_proxy_traffic(&self, _port: u16, _baseline: u64) -> bool {
+            self.push("wait_traffic");
+            !self.fail.contains("traffic")
+        }
         async fn close_profile(&self, _p: &str) -> Result<(), String> {
             self.push("close");
             if self.fail.contains("close") { Err("close refused".into()) } else { Ok(()) }
@@ -663,7 +728,7 @@ mod tests {
         let out = run_start(&f, "p1", "US").await.expect("ok");
         assert_eq!(
             core_calls(&f),
-            vec!["preflight", "tunnel(US,excl=0)", "verify(10801)", "is_open", "assign(10801)", "open"]
+            vec!["preflight", "tunnel(US,excl=0)", "verify(10801)", "is_open", "assign(10801)", "open", "wait_traffic"]
         );
         assert!(out.opened);
         assert_eq!(out.port, 10801);
@@ -718,6 +783,12 @@ mod tests {
             async fn assign_proxy(&self, p: &str, port: u16) -> Result<(), String> { self.0.assign_proxy(p, port).await }
             async fn open_profile(&self, p: &str) -> Result<(), String> { self.0.open_profile(p).await }
             async fn close_profile(&self, p: &str) -> Result<(), String> { self.0.close_profile(p).await }
+            fn traffic_baseline(&self, port: u16) -> u64 {
+                self.0.traffic_baseline(port)
+            }
+            async fn wait_for_proxy_traffic(&self, port: u16, baseline: u64) -> bool {
+                self.0.wait_for_proxy_traffic(port, baseline).await
+            }
         }
         let flip = Flip(f);
         let err = run_start(&flip, "p1", "IS").await.unwrap_err();
@@ -817,14 +888,14 @@ mod tests {
     #[tokio::test]
     async fn stop_closes_profile_before_tunnel() {
         let f = Fake::new(true, vec![]);
-        run_stop(&f, "p1").await.expect("ok");
+        run_stop(&f, "p1", true).await.expect("ok");
         assert_eq!(core_calls(&f), vec!["close", "stop_tunnel"]);
     }
 
     #[tokio::test]
     async fn stop_still_stops_tunnel_when_close_fails() {
         let f = Fake::new(true, vec![]).failing("close");
-        let err = run_stop(&f, "p1").await.unwrap_err();
+        let err = run_stop(&f, "p1", true).await.unwrap_err();
         assert_eq!(err.kind, ErrorKind::CloseFailed);
         assert_eq!(core_calls(&f), vec!["close", "stop_tunnel"]);
     }
@@ -832,7 +903,69 @@ mod tests {
     #[tokio::test]
     async fn stop_without_open_support_only_stops_tunnel() {
         let f = Fake::new(false, vec![]);
-        run_stop(&f, "p1").await.expect("ok");
+        run_stop(&f, "p1", true).await.expect("ok");
+        assert_eq!(core_calls(&f), vec!["stop_tunnel"]);
+    }
+
+    #[tokio::test]
+    async fn profile_not_using_the_tunnel_is_closed_and_tunnel_stopped() {
+        let f = Fake::new(true, vec![safe()]).failing("traffic");
+        let err = run_start(&f, "p1", "US").await.unwrap_err();
+        assert_eq!((err.step, err.kind), (FlowStep::OpenProfile, ErrorKind::ProxyNotUsed));
+        let calls = core_calls(&f);
+        let wait = calls.iter().position(|c| c == "wait_traffic").unwrap();
+        let close = calls.iter().rposition(|c| c == "close").expect("browser closed");
+        let stop = calls.iter().rposition(|c| c == "stop_tunnel").expect("tunnel stopped");
+        assert!(wait < close && close < stop);
+    }
+
+    #[tokio::test]
+    async fn cancel_during_verify_does_not_close_the_users_browser() {
+        let mut f = Fake::new(true, vec![safe()]);
+        f.open_initially = true;
+        f.cancel_on = Some("verify");
+        let err = run_start(&f, "p1", "US").await.unwrap_err();
+        assert_eq!(err.kind, ErrorKind::Cancelled);
+        assert!(!f.has("close") && !f.has("is_open") && !f.has("assign") && !f.has("open"));
+        assert_eq!(f.count("stop_tunnel"), 1);
+    }
+
+    #[tokio::test]
+    async fn cancel_after_open_closes_the_profile_and_stops_the_tunnel() {
+        let mut f = Fake::new(true, vec![safe()]);
+        f.cancel_on = Some("open");
+        let err = run_start(&f, "p1", "US").await.unwrap_err();
+        assert_eq!(err.kind, ErrorKind::Cancelled);
+        assert!(!f.has("wait_traffic"));
+        let calls = core_calls(&f);
+        let close = calls.iter().rposition(|c| c == "close").expect("closed");
+        let stop = calls.iter().rposition(|c| c == "stop_tunnel").expect("stopped");
+        assert!(close < stop);
+    }
+
+    #[tokio::test]
+    async fn non_public_exit_ip_is_never_accepted_as_safe() {
+        let private = Verify::Safe(EgressInfo { exit_ip: "10.0.0.5".into(), isp_known: true, ..Default::default() });
+        let f = Fake::new(true, vec![private.clone(), private.clone(), private]);
+        let err = run_start(&f, "p1", "US").await.unwrap_err();
+        assert_eq!(err.kind, ErrorKind::IpUnverifiable);
+        assert!(!f.has("assign") && !f.has("open"));
+    }
+
+    #[test]
+    fn non_public_ip_detection() {
+        for ip in ["10.1.2.3", "192.168.0.9", "172.16.5.5", "127.0.0.1", "169.254.1.1", "100.64.0.1", "0.0.0.0", "::1", "fd00::1", "fe80::1", "", "not-an-ip"] {
+            assert!(is_non_public_ip(ip), "{ip:?} must be non-public");
+        }
+        for ip in ["84.17.46.12", "8.8.8.8", "100.63.0.1", "2a00:1450:4001::1"] {
+            assert!(!is_non_public_ip(ip), "{ip:?} must be public");
+        }
+    }
+
+    #[tokio::test]
+    async fn stop_skips_browser_close_when_told() {
+        let f = Fake::new(true, vec![]);
+        run_stop(&f, "p1", false).await.expect("ok");
         assert_eq!(core_calls(&f), vec!["stop_tunnel"]);
     }
 

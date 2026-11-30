@@ -759,6 +759,13 @@ async fn save_settings(
 ) -> Result<HubSnapshot, String> {
     let mut guard = state.lock().map_err(|_| "State lock poisoned".to_string())?;
     let previous_browser_provider = guard.persisted.settings.browser_provider;
+    if payload.browser_provider != previous_browser_provider
+        && guard.profile_runs.values().any(|r| {
+            matches!(r.state, profile_flow::RunState::Preparing | profile_flow::RunState::On)
+        })
+    {
+        return Err("Turn all profiles off before switching the browser provider".to_string());
+    }
     guard.persisted.settings.apply_update(payload)?;
     if guard.persisted.settings.browser_provider != previous_browser_provider {
         // Profiles from the old provider must not be offered to the new one.
