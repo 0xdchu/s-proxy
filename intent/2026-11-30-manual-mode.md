@@ -1,5 +1,5 @@
 ---
-status: building   # draft -> approved -> planned -> building -> verified -> shipped (PR #n)
+status: shipped (v1.5.0; owner-only checks pending)   # draft -> approved -> planned -> building -> verified -> shipped (PR #n)
 ---
 # Chế độ thủ công trên màn Profile (không cần API của trình duyệt antidetect)
 
