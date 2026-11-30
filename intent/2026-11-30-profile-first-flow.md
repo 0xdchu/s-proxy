@@ -1,5 +1,5 @@
 ---
-status: building   # draft -> approved -> planned -> building -> verified -> shipped (PR #n)
+status: shipped (v1.4.0; owner-only checks on real AdsPower pending)   # draft -> approved -> planned -> building -> verified -> shipped (PR #n)
 ---
 # Luồng "Profile-first": chọn profile -> chọn quốc gia -> Bật (dễ như Surfshark)
 
