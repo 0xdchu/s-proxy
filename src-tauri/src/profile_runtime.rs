@@ -1,0 +1,836 @@
+//! Glue between the pure orchestrator (`profile_flow`) and the running app:
+//! the real [`FlowEnv`], the three IPC commands (`set_profile_country`,
+//! `start_profile`, `stop_profile`) and the snapshot views for the Profile screen.
+//!
+//! A profile owns exactly one `userspace_wg` slot (`linked_profile_*` on the slot is
+//! the binding), so `state.json` is unchanged. Slots are an internal detail here.
+
+use crate::browser_profiles::{
+    close_profile_blocking, open_profile_blocking, profile_is_open_blocking,
+    provider_preflight_blocking, update_profile_proxy_blocking, BrowserCredentials, BrowserProvider,
+};
+use crate::gologin::{check_slot_egress_blocking, detect_host_isp_ip_with_interface_blocking, LeakStatus};
+use crate::profile_flow::{
+    apply_start_result, apply_stop_result, begin_run, build_country_options, choose_slot, request_cancel,
+    resolve_server, run_key, run_start, run_stop, step_position, CountryOption, EgressInfo, ErrorKind,
+    FlowEnv, FlowError, FlowStep, RunState, ServerCandidate, SlotChoice, SlotInfo, Tunnel, Verify,
+};
+use crate::providers::VpnProvider;
+use crate::settings::{
+    save_state_to_path, state_file_path, validate_slots, ProxySlotConfig, SlotMode, DEFAULT_MAX_PORT,
+};
+use crate::surfshark::SurfsharkLocation;
+use crate::wireguard::resolve_wireproxy_binary;
+use crate::{start_slot_internal, HubCore, HubSnapshot, SharedHub, SlotRuntimeStatus};
+use serde::{Deserialize, Serialize};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use tauri::State;
+
+// ---------------------------------------------------------------------------
+// Snapshot views
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum LinkState {
+    #[default]
+    Idle,
+    Ok,
+    Error,
+}
+
+/// Last known result of talking to the antidetect browser (set by `fetch_browser_profiles`).
+#[derive(Debug, Clone, Default)]
+pub struct BrowserLink {
+    pub state: LinkState,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileCardView {
+    pub provider: BrowserProvider,
+    pub id: String,
+    pub name: String,
+    pub country_code: String,
+    pub server_label: String,
+    pub state: RunState,
+    pub step: Option<FlowStep>,
+    pub step_index: usize,
+    pub step_total: usize,
+    pub exit: Option<EgressInfo>,
+    pub error: Option<FlowError>,
+    pub can_open_auto: bool,
+    pub opened: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserLinkView {
+    pub provider: BrowserProvider,
+    pub state: LinkState,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetupStatus {
+    pub browser: BrowserLinkView,
+    pub wg_key: bool,
+    pub wireproxy: bool,
+    pub ready: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProtectionLevel {
+    Protected,
+    Unsafe,
+    Idle,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProtectionView {
+    pub level: ProtectionLevel,
+    pub reason: String,
+    pub active_count: usize,
+}
+
+pub struct ProfileViews {
+    pub profiles: Vec<ProfileCardView>,
+    pub countries: Vec<CountryOption>,
+    pub setup: SetupStatus,
+    pub protection: ProtectionView,
+}
+
+fn surfshark_candidates(locs: &[SurfsharkLocation]) -> Vec<ServerCandidate> {
+    locs.iter()
+        .map(|l| ServerCandidate {
+            id: l.id.clone(),
+            country: l.country.clone(),
+            country_code: l.country_code.clone(),
+            load: l.load,
+        })
+        .collect()
+}
+
+fn linked_slot<'a>(
+    core: &'a HubCore,
+    provider: BrowserProvider,
+    profile_id: &str,
+) -> Option<&'a ProxySlotConfig> {
+    core.persisted.slots.iter().find(|s| {
+        s.mode == SlotMode::UserspaceWg
+            && s.linked_profile_id == profile_id
+            && s.linked_profile_provider == provider
+    })
+}
+
+pub fn build_profile_views(core: &HubCore) -> ProfileViews {
+    let settings = &core.persisted.settings;
+    let provider = settings.browser_provider;
+    let can_open = provider.can_open_auto();
+
+    let mut unsafe_reason: Option<String> = None;
+    let mut active_count = 0usize;
+
+    let profiles: Vec<ProfileCardView> = core
+        .browser_profiles
+        .iter()
+        .map(|p| {
+            let slot = linked_slot(core, provider, &p.id);
+            let run = core.profile_runs.get(&run_key(provider, &p.id));
+
+            let mut state = run.map(|r| r.state).unwrap_or(RunState::Off);
+            let mut step = run.and_then(|r| r.step);
+            let mut error = run.and_then(|r| r.error.clone());
+            let exit = run.and_then(|r| r.exit.clone());
+
+            // The tunnel is the safety net: if it died under a profile that claims to be on,
+            // say so (the profile has no network then, which is fail-closed, but the user must know).
+            if state == RunState::On {
+                let running = slot
+                    .and_then(|s| core.runtimes.get(&s.id))
+                    .is_some_and(|rt| rt.status == SlotRuntimeStatus::Running);
+                if !running {
+                    state = RunState::Error;
+                    step = Some(FlowStep::Tunnel);
+                    error = Some(FlowError::new(
+                        FlowStep::Tunnel,
+                        ErrorKind::TunnelFailed,
+                        "The tunnel stopped while the profile was on",
+                    ));
+                }
+            }
+            match state {
+                RunState::On | RunState::Preparing => active_count += 1,
+                _ => {}
+            }
+            if state == RunState::Error && unsafe_reason.is_none() {
+                if let Some(e) = &error {
+                    if matches!(e.kind, ErrorKind::IpLeak | ErrorKind::TunnelFailed) {
+                        unsafe_reason = Some(format!("{}: {}", p.name, e.detail));
+                    }
+                }
+            }
+
+            let (step_index, step_total) = step.map(|s| step_position(s, can_open)).unwrap_or((0, 0));
+            ProfileCardView {
+                provider,
+                id: p.id.clone(),
+                name: p.name.clone(),
+                country_code: slot.map(|s| s.country_code.to_ascii_uppercase()).unwrap_or_default(),
+                server_label: slot.map(|s| s.location_label.clone()).unwrap_or_default(),
+                state,
+                step,
+                step_index,
+                step_total,
+                exit,
+                error,
+                can_open_auto: can_open,
+                opened: run.is_some_and(|r| r.opened) && state == RunState::On,
+            }
+        })
+        .collect();
+
+    let countries = build_country_options(&surfshark_candidates(&core.provider_locations(VpnProvider::Surfshark)));
+
+    let wg_key = !core.credentials_for_provider(VpnProvider::Surfshark).0.trim().is_empty();
+    let wireproxy = resolve_wireproxy_binary(&settings.wireproxy_path).is_some();
+    let browser = BrowserLinkView {
+        provider,
+        state: core.browser_link.state,
+        message: core.browser_link.message.clone(),
+    };
+    let ready = browser.state == LinkState::Ok && wg_key && wireproxy;
+
+    let protection = match unsafe_reason {
+        Some(reason) => ProtectionView { level: ProtectionLevel::Unsafe, reason, active_count },
+        None if active_count > 0 => {
+            ProtectionView { level: ProtectionLevel::Protected, reason: String::new(), active_count }
+        }
+        None => ProtectionView { level: ProtectionLevel::Idle, reason: String::new(), active_count: 0 },
+    };
+
+    ProfileViews {
+        profiles,
+        countries,
+        setup: SetupStatus { browser, wg_key, wireproxy, ready },
+        protection,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Slot binding (profile <-> country/server)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug)]
+pub struct SlotTarget {
+    pub slot_id: String,
+    pub location: SurfsharkLocation,
+}
+
+fn apply_location(slot: &mut ProxySlotConfig, loc: &SurfsharkLocation) {
+    slot.provider = loc.provider;
+    slot.location_id = loc.id.clone();
+    slot.country_code = loc.country_code.clone();
+    slot.location_label = format!("{} - {}", loc.country, loc.location);
+    slot.connection_name = loc.connection_name.clone();
+    slot.pub_key = loc.pub_key.clone();
+}
+
+fn is_valid_profile_id(id: &str) -> bool {
+    !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+/// Find, adopt or create the profile's slot and point it at a server of `country`.
+/// Persists the result. Never touches a slot linked to someone else, a running unlinked
+/// slot, or a bridge slot (see `profile_flow::choose_slot`).
+pub fn ensure_slot_for_profile(
+    core: &mut HubCore,
+    provider: BrowserProvider,
+    profile_id: &str,
+    country: &str,
+    exclude: &[String],
+) -> Result<SlotTarget, String> {
+    let locations = core.provider_locations(VpnProvider::Surfshark);
+    let candidates = surfshark_candidates(&locations);
+
+    let infos: Vec<SlotInfo> = core
+        .persisted
+        .slots
+        .iter()
+        .map(|s| SlotInfo {
+            id: s.id.clone(),
+            mode: s.mode,
+            country_code: s.country_code.clone(),
+            linked_profile_id: s.linked_profile_id.clone(),
+            linked_provider: s.linked_profile_provider,
+            running: core
+                .runtimes
+                .get(&s.id)
+                .is_some_and(|rt| rt.status == SlotRuntimeStatus::Running),
+        })
+        .collect();
+    let choice = choose_slot(&infos, provider, profile_id, country);
+
+    let current_loc_id = match &choice {
+        SlotChoice::Reuse(id) | SlotChoice::Adopt(id) => core
+            .persisted
+            .slots
+            .iter()
+            .find(|s| &s.id == id)
+            .map(|s| s.location_id.clone())
+            .unwrap_or_default(),
+        SlotChoice::Create => String::new(),
+    };
+    let chosen = resolve_server(&current_loc_id, &candidates, country, exclude)
+        .ok_or_else(|| format!("No server available for country {}", country.to_ascii_uppercase()))?;
+    let location = locations
+        .into_iter()
+        .find(|l| l.id == chosen.id)
+        .ok_or_else(|| "Chosen server vanished from the catalog".to_string())?;
+
+    let profile_name = core
+        .browser_profiles
+        .iter()
+        .find(|p| p.id == profile_id)
+        .map(|p| p.name.clone())
+        .unwrap_or_else(|| profile_id.to_string());
+    let slot_name = format!("{profile_name} • {}", location.country_code.to_ascii_uppercase());
+
+    let slot_id = match choice {
+        SlotChoice::Reuse(id) | SlotChoice::Adopt(id) => {
+            let slot = core
+                .persisted
+                .slots
+                .iter_mut()
+                .find(|s| s.id == id)
+                .ok_or_else(|| "Slot vanished".to_string())?;
+            slot.linked_profile_id = profile_id.to_string();
+            slot.linked_profile_name = profile_name;
+            slot.linked_profile_provider = provider;
+            slot.name = slot_name;
+            apply_location(slot, &location);
+            id
+        }
+        SlotChoice::Create => {
+            let port = core.next_available_port();
+            let cap = DEFAULT_MAX_PORT.max(core.persisted.settings.base_port.saturating_add(99));
+            if port > cap {
+                return Err(format!("No free local port left (range ends at {cap})"));
+            }
+            let mut slot = ProxySlotConfig {
+                id: format!("slot-{port}"),
+                name: slot_name,
+                port,
+                mode: SlotMode::UserspaceWg,
+                linked_profile_id: profile_id.to_string(),
+                linked_profile_name: profile_name,
+                linked_profile_provider: provider,
+                auto_start: false,
+                ..ProxySlotConfig::default()
+            };
+            apply_location(&mut slot, &location);
+            let mut candidate = core.persisted.slots.clone();
+            candidate.push(slot.clone());
+            validate_slots(&candidate)?;
+            core.persisted.slots = candidate;
+            slot.id
+        }
+    };
+    save_state_to_path(&state_file_path(), &core.persisted)?;
+    Ok(SlotTarget { slot_id, location })
+}
+
+// ---------------------------------------------------------------------------
+// Real environment for the orchestrator
+// ---------------------------------------------------------------------------
+
+pub struct RealEnv {
+    hub: SharedHub,
+    creds: BrowserCredentials,
+    provider: BrowserProvider,
+    key: String,
+    cancel: Arc<AtomicBool>,
+}
+
+impl RealEnv {
+    fn lock(&self) -> Result<std::sync::MutexGuard<'_, HubCore>, String> {
+        self.hub.lock().map_err(|_| "State lock poisoned".to_string())
+    }
+}
+
+async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tokio::task::spawn_blocking(f)
+        .await
+        .map_err(|e| format!("Background task failed: {e}"))?
+}
+
+impl FlowEnv for RealEnv {
+    fn can_open_auto(&self) -> bool {
+        self.provider.can_open_auto()
+    }
+
+    fn report(&self, step: FlowStep) {
+        if let Ok(mut g) = self.hub.lock() {
+            if let Some(run) = g.profile_runs.get_mut(&self.key) {
+                run.step = Some(step);
+            }
+        }
+    }
+
+    fn cancelled(&self) -> bool {
+        self.cancel.load(Ordering::SeqCst)
+    }
+
+    async fn preflight(&self) -> Result<(), String> {
+        let creds = self.creds.clone();
+        blocking(move || provider_preflight_blocking(&creds)).await
+    }
+
+    async fn is_profile_open(&self, profile_id: &str) -> Result<bool, String> {
+        let (creds, id) = (self.creds.clone(), profile_id.to_string());
+        blocking(move || profile_is_open_blocking(&creds, &id)).await
+    }
+
+    async fn ensure_tunnel(
+        &self,
+        profile_id: &str,
+        country: &str,
+        exclude: &[String],
+    ) -> Result<Tunnel, String> {
+        let target = {
+            let mut g = self.lock()?;
+            ensure_slot_for_profile(&mut g, self.provider, profile_id, country, exclude)?
+        };
+        start_slot_internal(&self.hub, &target.slot_id).await?;
+        let port = {
+            let g = self.lock()?;
+            g.persisted
+                .slots
+                .iter()
+                .find(|s| s.id == target.slot_id)
+                .map(|s| s.port)
+                .ok_or_else(|| "Slot vanished".to_string())?
+        };
+        Ok(Tunnel {
+            port,
+            server_id: target.location.id.clone(),
+            server_label: format!("{} - {}", target.location.country, target.location.location),
+        })
+    }
+
+    async fn verify_egress(&self, port: u16) -> Verify {
+        let (host_isp_ip, isp_ipv4) = match self.lock() {
+            Ok(g) => (g.host_isp_ip.clone(), g.primary_isp_ipv4().map(|i| i.to_string())),
+            Err(e) => return Verify::Failed(e),
+        };
+        let joined = tokio::task::spawn_blocking(move || {
+            let isp = host_isp_ip.or_else(|| detect_host_isp_ip_with_interface_blocking(isp_ipv4.as_deref()));
+            let egress = check_slot_egress_blocking(port, isp.as_deref());
+            (isp, egress)
+        })
+        .await;
+        let (isp, egress) = match joined {
+            Ok(v) => v,
+            Err(e) => return Verify::Failed(format!("Egress check task failed: {e}")),
+        };
+
+        if let Ok(mut g) = self.hub.lock() {
+            if isp.is_some() {
+                g.host_isp_ip = isp.clone();
+            }
+            let slot_id = g.persisted.slots.iter().find(|s| s.port == port).map(|s| s.id.clone());
+            if let Some(rt) = slot_id.and_then(|id| g.runtimes.get_mut(&id)) {
+                rt.egress = Some(egress.clone());
+            }
+        }
+
+        let info = EgressInfo {
+            exit_ip: egress.exit_ip.clone(),
+            country: egress.country.clone(),
+            city: egress.city.clone(),
+            latency_ms: egress.latency_ms,
+            isp_known: isp.is_some(),
+        };
+        match egress.leak_status {
+            LeakStatus::Safe => Verify::Safe(info),
+            LeakStatus::LeakBlocked => Verify::Leak(info),
+            LeakStatus::Error | LeakStatus::Unchecked => Verify::Failed(if egress.error_message.is_empty() {
+                "Could not read the exit IP through the tunnel".to_string()
+            } else {
+                egress.error_message
+            }),
+        }
+    }
+
+    async fn stop_tunnel(&self, profile_id: &str) {
+        if let Ok(mut g) = self.hub.lock() {
+            let slot_id = linked_slot(&g, self.provider, profile_id).map(|s| s.id.clone());
+            if let Some(rt) = slot_id.and_then(|id| g.runtimes.get_mut(&id)) {
+                rt.stop_handles();
+                rt.status = SlotRuntimeStatus::Stopped;
+                rt.status_detail = "Stopped".to_string();
+            }
+        }
+    }
+
+    async fn assign_proxy(&self, profile_id: &str, port: u16) -> Result<(), String> {
+        let (creds, id) = (self.creds.clone(), profile_id.to_string());
+        blocking(move || update_profile_proxy_blocking(&creds, &id, "socks5", "127.0.0.1", port)).await
+    }
+
+    async fn open_profile(&self, profile_id: &str) -> Result<(), String> {
+        let (creds, id) = (self.creds.clone(), profile_id.to_string());
+        blocking(move || open_profile_blocking(&creds, &id)).await
+    }
+
+    async fn close_profile(&self, profile_id: &str) -> Result<(), String> {
+        let (creds, id) = (self.creds.clone(), profile_id.to_string());
+        blocking(move || {
+            // Closing an already-closed profile is a success, not an error.
+            if !profile_is_open_blocking(&creds, &id)? {
+                return Ok(());
+            }
+            close_profile_blocking(&creds, &id)
+        })
+        .await
+    }
+}
+
+// ---------------------------------------------------------------------------
+// IPC commands
+// ---------------------------------------------------------------------------
+
+fn browser_creds_of(core: &HubCore) -> BrowserCredentials {
+    crate::browser_credentials(&core.persisted.settings)
+}
+
+fn check_ids(profile_id: &str) -> Result<(), String> {
+    if is_valid_profile_id(profile_id) {
+        Ok(())
+    } else {
+        Err("Invalid profile ID".to_string())
+    }
+}
+
+#[tauri::command]
+pub async fn set_profile_country(
+    profile_id: String,
+    country_code: String,
+    state: State<'_, SharedHub>,
+) -> Result<HubSnapshot, String> {
+    check_ids(&profile_id)?;
+    let country = country_code.trim().to_ascii_uppercase();
+    if country.len() != 2 || !country.chars().all(|c| c.is_ascii_alphabetic()) {
+        return Err("Invalid country code".to_string());
+    }
+    let mut guard = state.lock().map_err(|_| "State lock poisoned".to_string())?;
+    let provider = guard.persisted.settings.browser_provider;
+    if !guard.browser_profiles.iter().any(|p| p.id == profile_id) {
+        return Err("Unknown profile: refresh the profile list first".to_string());
+    }
+    let key = run_key(provider, &profile_id);
+    if guard
+        .profile_runs
+        .get(&key)
+        .is_some_and(|r| matches!(r.state, RunState::Preparing | RunState::On))
+    {
+        return Err("Turn the profile off before changing its country".to_string());
+    }
+    ensure_slot_for_profile(&mut guard, provider, &profile_id, &country, &[])?;
+    guard.profile_runs.remove(&key);
+    Ok(guard.build_snapshot())
+}
+
+#[tauri::command]
+pub async fn start_profile(
+    profile_id: String,
+    state: State<'_, SharedHub>,
+) -> Result<HubSnapshot, String> {
+    check_ids(&profile_id)?;
+    let hub: SharedHub = Arc::clone(&state);
+
+    let (env, country) = {
+        let mut guard = hub.lock().map_err(|_| "State lock poisoned".to_string())?;
+        let provider = guard.persisted.settings.browser_provider;
+        if !guard.browser_profiles.iter().any(|p| p.id == profile_id) {
+            return Err("Unknown profile: refresh the profile list first".to_string());
+        }
+        let country = linked_slot(&guard, provider, &profile_id)
+            .map(|s| s.country_code.clone())
+            .filter(|c| !c.trim().is_empty())
+            .ok_or_else(|| "Choose a country for this profile first".to_string())?;
+        let key = run_key(provider, &profile_id);
+        let cancel = begin_run(&mut guard.profile_runs, &key).map_err(|e| e.detail)?;
+        let env = RealEnv {
+            hub: Arc::clone(&hub),
+            creds: browser_creds_of(&guard),
+            provider,
+            key,
+            cancel,
+        };
+        (env, country)
+    };
+
+    let hub_task = Arc::clone(&hub);
+    tauri::async_runtime::spawn(async move {
+        let res = run_start(&env, &profile_id, &country).await;
+        if let Ok(mut g) = hub_task.lock() {
+            if let Some(run) = g.profile_runs.get_mut(&env.key) {
+                apply_start_result(run, res);
+            }
+        }
+    });
+
+    let guard = hub.lock().map_err(|_| "State lock poisoned".to_string())?;
+    Ok(guard.build_snapshot())
+}
+
+#[tauri::command]
+pub async fn stop_profile(
+    profile_id: String,
+    state: State<'_, SharedHub>,
+) -> Result<HubSnapshot, String> {
+    check_ids(&profile_id)?;
+    let hub: SharedHub = Arc::clone(&state);
+
+    let env = {
+        let mut guard = hub.lock().map_err(|_| "State lock poisoned".to_string())?;
+        let provider = guard.persisted.settings.browser_provider;
+        let key = run_key(provider, &profile_id);
+
+        // Still starting: ask the run to stop at its next checkpoint; it cleans up after itself.
+        if request_cancel(&guard.profile_runs, &key) {
+            return Ok(guard.build_snapshot());
+        }
+        let Some(run) = guard.profile_runs.get_mut(&key) else {
+            return Ok(guard.build_snapshot());
+        };
+        if run.state == RunState::Off {
+            return Ok(guard.build_snapshot());
+        }
+        // On or Error: shutting down. Marked Preparing so a concurrent start is refused as Busy.
+        run.state = RunState::Preparing;
+        run.step = Some(FlowStep::CloseProfile);
+        run.error = None;
+        let cancel = Arc::clone(&run.cancel);
+        RealEnv { hub: Arc::clone(&hub), creds: browser_creds_of(&guard), provider, key, cancel }
+    };
+
+    let hub_task = Arc::clone(&hub);
+    tauri::async_runtime::spawn(async move {
+        let res = run_stop(&env, &profile_id).await;
+        if let Ok(mut g) = hub_task.lock() {
+            if let Some(run) = g.profile_runs.get_mut(&env.key) {
+                apply_stop_result(run, res);
+            }
+        }
+    });
+
+    let guard = hub.lock().map_err(|_| "State lock poisoned".to_string())?;
+    Ok(guard.build_snapshot())
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::browser_profiles::BrowserProfileSummary;
+    use crate::profile_flow::ProfileRun;
+    use crate::settings::PersistedState;
+    use crate::surfshark::LocationType;
+    use std::collections::HashMap;
+
+    const KEY44: &str = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+
+    fn loc(id: &str, cc: &str, country: &str, load: u32) -> SurfsharkLocation {
+        SurfsharkLocation {
+            id: id.into(),
+            provider: VpnProvider::Surfshark,
+            country: country.into(),
+            country_code: cc.into(),
+            location: format!("City {id}"),
+            region: String::new(),
+            load,
+            connection_name: format!("{id}.example.com"),
+            pub_key: KEY44.into(),
+            location_type: LocationType::Generic,
+            tz_group: String::new(),
+            utc_offset: String::new(),
+            iana_timezone: String::new(),
+        }
+    }
+
+    fn core_with(locations: Vec<SurfsharkLocation>, slots: Vec<ProxySlotConfig>) -> HubCore {
+        let persisted = PersistedState { slots, ..PersistedState::default() };
+        HubCore {
+            persisted,
+            adapters: Vec::new(),
+            locations,
+            provider_catalogs: HashMap::new(),
+            browser_profiles: vec![BrowserProfileSummary {
+                id: "p1".into(),
+                name: "Shop US".into(),
+                os: String::new(),
+                proxy_mode: "unknown".into(),
+                proxy_host: String::new(),
+                proxy_port: 0,
+            }],
+            host_isp_ip: None,
+            runtimes: HashMap::new(),
+            profile_runs: HashMap::new(),
+            browser_link: BrowserLink::default(),
+        }
+    }
+
+    fn wg_slot(id: &str, port: u16, cc: &str, loc_id: &str, linked: &str, prov: BrowserProvider) -> ProxySlotConfig {
+        ProxySlotConfig {
+            id: id.into(),
+            name: id.into(),
+            port,
+            mode: SlotMode::UserspaceWg,
+            country_code: cc.into(),
+            location_id: loc_id.into(),
+            connection_name: format!("{loc_id}.example.com"),
+            pub_key: KEY44.into(),
+            linked_profile_id: linked.into(),
+            linked_profile_provider: prov,
+            ..ProxySlotConfig::default()
+        }
+    }
+
+    /// `ensure_slot_for_profile` persists to the real state file: point HOME at a temp dir.
+    fn isolated_home() -> std::sync::MutexGuard<'static, ()> {
+        // These tests share one process-wide HOME and one state file: run them one at a time.
+        static HOME_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let guard = HOME_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("sproxy-test-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        std::env::set_var("HOME", &dir);
+        std::env::set_var("APPDATA", &dir);
+        // Never let a test write the real state.json (it holds the owner's keys).
+        assert!(state_file_path().starts_with(&dir), "state file is not isolated: {:?}", state_file_path());
+        let _ = std::fs::create_dir_all(crate::settings::app_data_dir());
+        guard
+    }
+
+    #[test]
+    fn creates_slot_with_lowest_load_server_and_links_profile() {
+        let _home = isolated_home();
+        let mut core = core_with(vec![loc("us-a", "US", "United States", 50), loc("us-b", "US", "United States", 8)], vec![]);
+        let t = ensure_slot_for_profile(&mut core, BrowserProvider::Adspower, "p1", "US", &[]).expect("slot");
+        assert_eq!(t.location.id, "us-b");
+        let slot = core.persisted.slots.iter().find(|s| s.id == t.slot_id).unwrap();
+        assert_eq!(slot.linked_profile_id, "p1");
+        assert_eq!(slot.linked_profile_provider, BrowserProvider::Adspower);
+        assert_eq!(slot.mode, SlotMode::UserspaceWg);
+        assert!(slot.port >= 1024);
+    }
+
+    #[test]
+    fn adopts_idle_unlinked_slot_of_same_country_and_keeps_its_port() {
+        let _home = isolated_home();
+        let my = wg_slot("slot-10801", 10801, "MY", "my-a", "", BrowserProvider::Gologin);
+        let mut core = core_with(vec![loc("my-a", "MY", "Malaysia", 30), loc("my-b", "MY", "Malaysia", 1)], vec![my]);
+        let t = ensure_slot_for_profile(&mut core, BrowserProvider::Adspower, "p1", "MY", &[]).expect("slot");
+        assert_eq!(t.slot_id, "slot-10801");
+        assert_eq!(t.location.id, "my-a", "the slot's existing server is kept: fixed IP beats lower load");
+        assert_eq!(core.persisted.slots.len(), 1, "no new slot created");
+        assert_eq!(core.persisted.slots[0].linked_profile_id, "p1");
+    }
+
+    #[test]
+    fn never_steals_a_slot_linked_to_another_profile() {
+        let _home = isolated_home();
+        let other = wg_slot("slot-10801", 10801, "MY", "my-a", "someone-else", BrowserProvider::Adspower);
+        let mut core = core_with(vec![loc("my-a", "MY", "Malaysia", 30)], vec![other]);
+        let t = ensure_slot_for_profile(&mut core, BrowserProvider::Adspower, "p1", "MY", &[]).expect("slot");
+        assert_ne!(t.slot_id, "slot-10801");
+        assert_eq!(core.persisted.slots.len(), 2);
+        assert_eq!(core.persisted.slots[0].linked_profile_id, "someone-else");
+    }
+
+    #[test]
+    fn changing_country_repoints_the_profiles_own_slot() {
+        let _home = isolated_home();
+        let own = wg_slot("slot-10801", 10801, "MY", "my-a", "p1", BrowserProvider::Adspower);
+        let mut core = core_with(vec![loc("my-a", "MY", "Malaysia", 3), loc("ca-a", "CA", "Canada", 9)], vec![own]);
+        let t = ensure_slot_for_profile(&mut core, BrowserProvider::Adspower, "p1", "CA", &[]).expect("slot");
+        assert_eq!(t.slot_id, "slot-10801", "same slot, new server");
+        assert_eq!(core.persisted.slots[0].country_code, "CA");
+        assert_eq!(core.persisted.slots[0].location_id, "ca-a");
+    }
+
+    #[test]
+    fn exclude_list_forces_another_server_and_errors_when_exhausted() {
+        let _home = isolated_home();
+        let mut core = core_with(vec![loc("us-a", "US", "United States", 5), loc("us-b", "US", "United States", 9)], vec![]);
+        let first = ensure_slot_for_profile(&mut core, BrowserProvider::Adspower, "p1", "US", &[]).unwrap();
+        assert_eq!(first.location.id, "us-a");
+        let second = ensure_slot_for_profile(&mut core, BrowserProvider::Adspower, "p1", "US", &["us-a".into()]).unwrap();
+        assert_eq!(second.location.id, "us-b");
+        assert_eq!(core.persisted.slots.len(), 1, "same slot is re-pointed, not duplicated");
+        let none = ensure_slot_for_profile(&mut core, BrowserProvider::Adspower, "p1", "US", &["us-a".into(), "us-b".into()]);
+        assert!(none.is_err());
+        assert!(ensure_slot_for_profile(&mut core, BrowserProvider::Adspower, "p1", "ZZ", &[]).is_err());
+    }
+
+    #[test]
+    fn refuses_to_allocate_a_port_outside_the_documented_range() {
+        let _home = isolated_home();
+        let mut slots = Vec::new();
+        for i in 0..100u16 {
+            slots.push(wg_slot(&format!("slot-{}", 10800 + i), 10800 + i, "DE", "de-a", "x", BrowserProvider::Adspower));
+        }
+        let mut core = core_with(vec![loc("us-a", "US", "United States", 5)], slots);
+        let err = ensure_slot_for_profile(&mut core, BrowserProvider::Adspower, "p1", "US", &[]).unwrap_err();
+        assert!(err.contains("No free local port"), "{err}");
+    }
+
+    #[test]
+    fn card_says_error_when_tunnel_died_under_an_on_profile() {
+        let own = wg_slot("slot-10801", 10801, "MY", "my-a", "p1", BrowserProvider::Adspower);
+        let mut core = core_with(vec![loc("my-a", "MY", "Malaysia", 3)], vec![own]);
+        core.persisted.settings.browser_provider = BrowserProvider::Adspower;
+        core.profile_runs.insert(
+            run_key(BrowserProvider::Adspower, "p1"),
+            ProfileRun { state: RunState::On, ..ProfileRun::default() },
+        );
+        // no runtime for the slot => tunnel is not running
+        let v = build_profile_views(&core);
+        assert_eq!(v.profiles[0].state, RunState::Error);
+        assert!(matches!(v.protection.level, ProtectionLevel::Unsafe));
+        assert_eq!(v.profiles[0].country_code, "MY");
+    }
+
+    #[test]
+    fn views_report_idle_ready_and_countries() {
+        let mut core = core_with(vec![loc("us-a", "US", "United States", 5), loc("my-a", "MY", "Malaysia", 3)], vec![]);
+        core.persisted.settings.browser_provider = BrowserProvider::Adspower;
+        core.browser_link = BrowserLink { state: LinkState::Ok, message: String::new() };
+        let v = build_profile_views(&core);
+        assert_eq!(v.profiles[0].state, RunState::Off);
+        assert!(matches!(v.protection.level, ProtectionLevel::Idle));
+        assert_eq!(v.countries.len(), 2);
+        assert_eq!(v.countries[0].code, "MY");
+        assert_eq!(v.setup.browser.state, LinkState::Ok);
+    }
+
+    #[test]
+    fn profile_id_validation() {
+        assert!(is_valid_profile_id("k12abc-_9"));
+        assert!(!is_valid_profile_id(""));
+        assert!(!is_valid_profile_id("a b"));
+        assert!(!is_valid_profile_id("a\"b"));
+        assert!(!is_valid_profile_id("../x"));
+    }
+}

@@ -2,7 +2,11 @@
 //! (chosen in Settings); adding Dolphin Anty / Multilogin / GemLogin later means
 //! a new enum variant, a new `<name>.rs` client and two match arms below.
 
-use crate::adspower::{fetch_adspower_profiles_blocking, update_adspower_profile_proxy_blocking};
+use crate::adspower::{
+    adspower_browser_active_blocking, adspower_status_blocking, close_adspower_browser_blocking,
+    fetch_adspower_profiles_blocking, open_adspower_browser_blocking,
+    update_adspower_profile_proxy_blocking,
+};
 use crate::gologin::{
     fetch_gologin_profiles_blocking, update_gologin_profile_proxy_blocking, GoLoginProfileSummary,
 };
@@ -25,6 +29,11 @@ impl BrowserProvider {
             BrowserProvider::Gologin => "GoLogin",
             BrowserProvider::Adspower => "AdsPower",
         }
+    }
+
+    /// Whether the hub can open/close/check a profile's browser itself.
+    pub fn can_open_auto(self) -> bool {
+        matches!(self, BrowserProvider::Adspower)
     }
 }
 
@@ -93,6 +102,61 @@ pub fn update_profile_proxy_blocking(
     }
 }
 
+const GOLOGIN_NO_AUTO_OPEN: &str = "GoLogin profiles cannot be opened automatically";
+
+/// Cheap "can we talk to the provider" check. AdsPower pings `/status`;
+/// GoLogin only needs a token (no network call).
+pub fn provider_preflight_blocking(creds: &BrowserCredentials) -> Result<(), String> {
+    match creds.provider {
+        BrowserProvider::Gologin => {
+            if creds.gologin_token.trim().is_empty() {
+                Err("GoLogin API token is not set".to_string())
+            } else {
+                Ok(())
+            }
+        }
+        BrowserProvider::Adspower => {
+            adspower_status_blocking(&creds.adspower_api_base, &creds.adspower_api_key)
+        }
+    }
+}
+
+pub fn open_profile_blocking(creds: &BrowserCredentials, profile_id: &str) -> Result<(), String> {
+    match creds.provider {
+        BrowserProvider::Gologin => Err(GOLOGIN_NO_AUTO_OPEN.to_string()),
+        BrowserProvider::Adspower => open_adspower_browser_blocking(
+            &creds.adspower_api_base,
+            &creds.adspower_api_key,
+            profile_id,
+        ),
+    }
+}
+
+pub fn close_profile_blocking(creds: &BrowserCredentials, profile_id: &str) -> Result<(), String> {
+    match creds.provider {
+        BrowserProvider::Gologin => Err(GOLOGIN_NO_AUTO_OPEN.to_string()),
+        BrowserProvider::Adspower => close_adspower_browser_blocking(
+            &creds.adspower_api_base,
+            &creds.adspower_api_key,
+            profile_id,
+        ),
+    }
+}
+
+pub fn profile_is_open_blocking(
+    creds: &BrowserCredentials,
+    profile_id: &str,
+) -> Result<bool, String> {
+    match creds.provider {
+        BrowserProvider::Gologin => Err(GOLOGIN_NO_AUTO_OPEN.to_string()),
+        BrowserProvider::Adspower => adspower_browser_active_blocking(
+            &creds.adspower_api_base,
+            &creds.adspower_api_key,
+            profile_id,
+        ),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -105,5 +169,24 @@ mod tests {
         assert_eq!(p, BrowserProvider::Gologin);
         let unknown: BrowserProvider = serde_json::from_str("\"dolphin\"").unwrap();
         assert_eq!(unknown, BrowserProvider::Gologin);
+    }
+
+    #[test]
+    fn gologin_cannot_open_automatically_and_never_hits_the_network() {
+        let creds = BrowserCredentials {
+            provider: BrowserProvider::Gologin,
+            gologin_token: "token".to_string(),
+            adspower_api_base: String::new(),
+            adspower_api_key: String::new(),
+        };
+        assert!(!BrowserProvider::Gologin.can_open_auto());
+        assert!(BrowserProvider::Adspower.can_open_auto());
+        let msg = "GoLogin profiles cannot be opened automatically";
+        assert_eq!(open_profile_blocking(&creds, "abc").unwrap_err(), msg);
+        assert_eq!(close_profile_blocking(&creds, "abc").unwrap_err(), msg);
+        assert_eq!(profile_is_open_blocking(&creds, "abc").unwrap_err(), msg);
+        assert!(provider_preflight_blocking(&creds).is_ok());
+        let empty = BrowserCredentials { gologin_token: "  ".to_string(), ..creds };
+        assert!(provider_preflight_blocking(&empty).is_err());
     }
 }
