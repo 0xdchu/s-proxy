@@ -7,7 +7,7 @@ status: building   # draft -> approved -> planned -> building -> verified -> shi
 
 **Outcome** — xong khi đạt TẤT CẢ:
 1. Toàn bộ giao diện chạy bằng React 19 + TypeScript với **Radix Primitives** (Dialog/AlertDialog, Select, Tabs, Tooltip, Toast, Switch, ToggleGroup, Progress, Collapsible, Popover, Label, Separator), màu từ **Radix Colors**, icon từ **Radix Icons** (không còn emoji làm icon). `main.ts`, `profiles.ts`, `dialog.ts`, `styles.css` cũ bị xóa.
-2. Mọi màn hiện có được giữ nguyên chức năng: Profile (AdsPower/Thủ công), Proxy Hub (Slot + panel kết nối nhanh), Trạng thái & Bảo mật, Máy chủ VPN (catalog), Nhà cung cấp VPN, Gán thủ công, Cài đặt; tiếng Việt và tiếng Anh; không mất lệnh IPC nào.
+2. Mọi màn hiện có được giữ nguyên chức năng: Profile (AdsPower/Thủ công), Proxy Hub (Slot + panel kết nối nhanh), Trạng thái & Bảo mật, Máy chủ VPN (catalog), Nhà cung cấp VPN, Gán thủ công, Cài đặt; **chỉ tiếng Anh** (quyết định chủ sản phẩm 2026-11-30: bỏ tiếng Việt, khi nào cần sẽ thêm lại; không còn bộ chuyển ngôn ngữ); không mất lệnh IPC nào.
 3. Một hệ thiết kế duy nhất: cùng token màu/chữ/khoảng cách, cùng bộ Button/Card/Badge/Field/Select/Dialog/Tooltip/Tabs; mọi hộp xác nhận là AlertDialog; thông báo là Radix Toast; điều khiển bàn phím và focus đúng chuẩn Radix.
 4. **Rust và hợp đồng IPC không đổi** (không đổi `HubSnapshot`, `capabilities/`, CSP). Không có thay đổi hành vi fail-closed.
 5. Chạy được trong WebView thật với CSP hiện tại (`style-src 'self'`): không có vi phạm CSP làm hỏng chức năng (kiểm bằng cách tái tạo CSP trong trang xem thử và đọc console).
@@ -17,4 +17,4 @@ status: building   # draft -> approved -> planned -> building -> verified -> shi
 
 **Out of scope** — Chế độ tối; đổi hành vi hay thêm tính năng mới; notarize; đổi tên sản phẩm/logo; viết lại Rust.
 
-**Open questions** — (mặc định) Giữ nguyên toàn bộ chữ vi/en hiện có; chỉ thêm chữ mới khi cần cho điều khiển mới.
+**Open questions** — (đã quyết) Giao diện mặc định và duy nhất là tiếng Anh; chữ tiếng Việt bị xóa khỏi `strings.ts` và các `*.strings.ts`.

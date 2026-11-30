@@ -1,4 +1,4 @@
-import type { AppLanguage } from "../types";
+import type { UiLanguage } from "../types";
 
 /** Profile screen text that the shared dictionary does not have. */
 export interface ProfileStrings {
@@ -8,13 +8,7 @@ export interface ProfileStrings {
   sourceAdsPower: string;
 }
 
-export const PROFILE_STRINGS: Record<AppLanguage, ProfileStrings> = {
-  vi: {
-    installedToast: "Đã tải và cài đặt wireproxy thành công!",
-    listLabel: "Danh sách profile",
-    proxyLabel: "Proxy",
-    sourceAdsPower: "AdsPower",
-  },
+export const PROFILE_STRINGS: Record<UiLanguage, ProfileStrings> = {
   en: {
     installedToast: "wireproxy downloaded and installed!",
     listLabel: "Profiles",

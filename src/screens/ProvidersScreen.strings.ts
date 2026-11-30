@@ -1,20 +1,5 @@
 // Screen-only strings for Advanced > VPN Providers. Shared text (providersPage.*) comes from useT().
 export const PROVIDERS_STRINGS = {
-  vi: {
-    listLabel: "Nhà cung cấp VPN",
-    ready: "Sẵn sàng",
-    notReady: "Chưa sẵn sàng",
-    keySavedHint: "Đã lưu khóa. Để trống nếu muốn giữ nguyên.",
-    tokenSavedHint: "Đã lưu token. Để trống nếu muốn giữ nguyên.",
-    syncBtn: "Đồng bộ API & máy chủ",
-    customTitle: "Máy chủ đã nhập",
-    customEmpty: "Chưa có máy chủ nào được nhập từ file .conf.",
-    deleteServer: "Xóa máy chủ",
-    deleteTitle: "Xóa máy chủ này?",
-    deleteBody: "{name} sẽ bị xóa khỏi danh sách.",
-    deleteConfirm: "Xóa",
-    cancel: "Hủy",
-  },
   en: {
     listLabel: "VPN providers",
     ready: "Ready",

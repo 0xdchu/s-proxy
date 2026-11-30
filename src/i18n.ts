@@ -1,21 +1,25 @@
 import { useMemo } from "react";
-import { useHub } from "./app/store";
 import { DICTIONARY, type I18nStrings } from "./strings";
-import type { AppLanguage } from "./types";
+import type { UiLanguage } from "./types";
 
-/** The shared dictionary (strings.ts) for the current language. Read-only. */
+/**
+ * The UI ships in English only (owner decision 2026-11-30). To add a language again: add it to
+ * `UiLanguage` (types.ts), give DICTIONARY and every `*.strings.ts` an entry for it, and make
+ * `useHub().lang` return it.
+ */
+export const UI_LANG: UiLanguage = "en";
+
+/** The shared dictionary (strings.ts). Read-only for screens. */
 export function useT(): I18nStrings {
-  const { lang } = useHub();
-  return DICTIONARY[lang];
+  return DICTIONARY[UI_LANG];
 }
 
 /**
  * Per-screen strings kept in the screen's own file, so parallel work never edits strings.ts:
- *   const L = useLocal({ vi: { title: "Profile" }, en: { title: "Profile" } });
+ *   const L = useLocal({ en: { title: "Profile" } }); // define the dict at module level
  */
-export function useLocal<T>(dict: Record<AppLanguage, T>): T {
-  const { lang } = useHub();
-  return useMemo(() => dict[lang], [dict, lang]);
+export function useLocal<T>(dict: Record<UiLanguage, T>): T {
+  return useMemo(() => dict[UI_LANG], [dict]);
 }
 
 /** Replace {name} placeholders. */

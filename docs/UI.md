@@ -27,11 +27,12 @@ busy.has("slot:toggle:" + id)  // is it in flight?
 `useSharedUi()` (src/app/shared-ui.tsx): `catalogTz`, `catalogProvider`, `deckSlotId`, `deckLocationId` (+ setters) for state that two screens read (catalog <-> quick-connect deck). `useNav().goAdvanced(tab)` jumps between screens.
 
 ## Strings
-`const t = useT();` is the shared dictionary (`strings.ts`, read-only for screens). New text goes in the screen's own file:
+The UI is **English only** for now (owner decision 2026-11-30). `const t = useT();` is the shared dictionary (`strings.ts`, read-only for screens). New text goes in the screen's own file:
 ```tsx
-const L = useLocal({ vi: { title: "Profile" }, en: { title: "Profile" } }); // define the dict at module level
-fmt("Bước {n}/{total}", { n: 3, total: 5 })
+const L = useLocal({ en: { title: "Profile" } }); // define the dict at module level
+fmt("Step {n}/{total}", { n: 3, total: 5 })
 ```
+To bring a language back: add it to `UiLanguage` (types.ts), give `DICTIONARY` and every `*.strings.ts` an entry, and make `useHub().lang` return it. `lib/` helpers still take a `lang` parameter and still contain Vietnamese branches; they receive "en".
 
 ## Components (`import { ... } from "../ui"`)
 | Component | Notes |
@@ -59,7 +60,7 @@ Icons: `@radix-ui/react-icons` (never emoji as icons; flag emoji do not render o
 ## Checking a screen
 ```
 npx vite build && node dev/serve.mjs 4173        # production bundle + Tauri CSP + fake backend
-open http://localhost:4173/?provider=manual&lang=vi
-# scenarios: lang=vi|en  provider=adspower|manual|gologin  fail=1  empty=1  setup=0
+open http://localhost:4173/?provider=manual
+# scenarios: provider=adspower|manual|gologin  fail=1  empty=1  setup=0
 # in the page: window.__log (invoked commands)   window.__csp (CSP violations)
 ```

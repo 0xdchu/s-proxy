@@ -1,9 +1,9 @@
 // Fake Tauri backend for visual QA in a plain browser. NOT shipped (dev/ is outside the bundle).
-// Scenarios (query string): lang=vi|en  provider=adspower|manual|gologin  fail=1 (AdsPower unreachable)
+// Scenarios (query string): provider=adspower|manual|gologin  fail=1 (AdsPower unreachable)
 //   empty=1 (no profiles)  setup=0 (missing key + wireproxy)   e.g. /?provider=manual&lang=vi
 (function () {
   const q = new URLSearchParams(location.search);
-  const LANG = q.get("lang") || "vi";
+  const LANG = "en"; // the UI is English-only; ?lang= is ignored
   let provider = q.get("provider") || "adspower";
   const FAIL = q.get("fail") === "1";
   const SETUP_OK = q.get("setup") !== "0";

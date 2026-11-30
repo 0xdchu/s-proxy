@@ -7,7 +7,7 @@ export interface SegmentedOption<T extends string> {
   disabled?: boolean;
 }
 
-/** Single-choice segmented control (e.g. AdsPower | Thủ công, EN | VI). Never deselects. */
+/** Single-choice segmented control (e.g. AdsPower | Manual). Never deselects. */
 export function Segmented<T extends string>({
   value,
   onChange,

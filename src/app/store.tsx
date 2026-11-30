@@ -10,7 +10,6 @@ import {
   type ReactNode,
 } from "react";
 import { api } from "../api";
-import { settingsPayloadFrom } from "../lib/settingsPayload";
 import type { AppLanguage, HubSnapshot } from "../types";
 import { useToast } from "../ui/Toast";
 
@@ -55,7 +54,6 @@ export interface HubContextValue {
    */
   run: (key: string, fn: () => Promise<HubSnapshot>, opts?: RunOptions) => Promise<HubSnapshot | undefined>;
   applySnapshot: (s: HubSnapshot) => void;
-  setLanguage: (lang: AppLanguage) => Promise<void>;
 }
 
 const HubContext = createContext<HubContextValue | null>(null);
@@ -140,26 +138,18 @@ export function HubProvider({ children }: { children: ReactNode }) {
     };
   }, [pollMs]);
 
-  const lang: AppLanguage = snapshot?.settings.language ?? "en";
+  // English only for now (see i18n.ts); older state files may still say "vi", which the UI ignores.
+  const lang: AppLanguage = "en";
   useEffect(() => {
     document.documentElement.lang = lang;
   }, [lang]);
 
-  const setLanguage = useCallback(
-    async (next: AppLanguage) => {
-      const cur = state.snapshot;
-      if (!cur || cur.settings.language === next) return;
-      await run("language", () => api.saveSettings(settingsPayloadFrom(cur.settings, { language: next })));
-    },
-    [state.snapshot, run]
-  );
-
   const value = useMemo<HubContextValue | null>(
     () =>
       snapshot
-        ? { snapshot, lang, busy: state.busy, run, applySnapshot, setLanguage }
+        ? { snapshot, lang, busy: state.busy, run, applySnapshot }
         : null,
-    [snapshot, lang, state.busy, run, applySnapshot, setLanguage]
+    [snapshot, lang, state.busy, run, applySnapshot]
   );
 
   if (!value) {

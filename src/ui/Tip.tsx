@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 
 /**
  * Tooltip. A disabled <button> swallows pointer/focus events, so pass `wrapDisabled` to wrap the
- * child in a focusable span: the explanation then still shows ("why is Bật greyed out?").
+ * child in a focusable span: the explanation then still shows ("why is Start greyed out?").
  */
 export function Tip({
   content,

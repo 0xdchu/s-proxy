@@ -1,7 +1,7 @@
 import { GearIcon, PersonIcon } from "@radix-ui/react-icons";
 import type { ReactElement } from "react";
-import { ConfirmProvider, Segmented, TipProvider, ToastProvider, Tabs, TabsContent, TabsList, TabsTrigger } from "../ui";
-import { HubProvider, useHub } from "./store";
+import { ConfirmProvider, TipProvider, ToastProvider, Tabs, TabsContent, TabsList, TabsTrigger } from "../ui";
+import { HubProvider } from "./store";
 import { NavProvider, useNav, type AdvancedTab } from "./nav";
 import { SharedUiProvider } from "./shared-ui";
 import { useT } from "../i18n";
@@ -12,7 +12,6 @@ import { CatalogScreen } from "../screens/CatalogScreen";
 import { ProvidersScreen } from "../screens/ProvidersScreen";
 import { LinkerScreen } from "../screens/LinkerScreen";
 import { SettingsScreen } from "../screens/SettingsScreen";
-import type { AppLanguage } from "../types";
 import "./shell.css";
 
 function Logo() {
@@ -36,7 +35,6 @@ function Logo() {
 function Rail() {
   const t = useT();
   const { tab, setTab } = useNav();
-  const { lang, setLanguage } = useHub();
   const item = (id: "profiles" | "advanced", label: string, icon: ReactElement) => (
     <button
       type="button"
@@ -57,18 +55,6 @@ function Rail() {
         {item("profiles", t.tabs.profiles, <PersonIcon width={22} height={22} />)}
         {item("advanced", t.tabs.advanced, <GearIcon width={22} height={22} />)}
       </nav>
-      <div className="rail-bottom">
-        <Segmented<AppLanguage>
-          size="sm"
-          label="Language"
-          value={lang}
-          onChange={(v) => void setLanguage(v)}
-          options={[
-            { value: "en", label: "EN" },
-            { value: "vi", label: "VI" },
-          ]}
-        />
-      </div>
     </aside>
   );
 }

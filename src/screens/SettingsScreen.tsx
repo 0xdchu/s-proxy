@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { DownloadIcon, ExternalLinkIcon, UploadIcon } from "@radix-ui/react-icons";
 import { api, openExternal } from "../api";
 import { useHub } from "../app/store";
 import { useLocal, useT } from "../i18n";
 import { Badge, Button, Card, CardHeader, Field, Segmented, SwitchRow, TextInput, Tip, useToast } from "../ui";
 import { settingsPayloadFrom } from "../lib/settingsPayload";
-import type { AppLanguage, BrowserProvider } from "../types";
+import type { BrowserProvider } from "../types";
 import { SETTINGS_STRINGS } from "./SettingsScreen.strings";
 import "./SettingsScreen.css";
 
@@ -19,7 +19,6 @@ interface Draft {
   adspowerApiBase: string;
   basePort: string;
   allowLan: boolean;
-  language: AppLanguage;
 }
 
 /** Secrets are never read back from the backend: empty (or a masked "•" value) means "keep what is stored". */
@@ -59,11 +58,6 @@ export function SettingsScreen() {
   const patch = (p: Partial<Draft>) => setDraft((d) => ({ ...d, ...p }));
   const setSecret = (p: Partial<Secrets>) => setSecrets((x) => ({ ...x, ...p }));
 
-  // The language can also change from the rail: drop a stale edit so the form follows the app.
-  useEffect(() => {
-    setDraft(({ language: _drop, ...rest }) => rest);
-  }, [s.language]);
-
   const cur: Draft = {
     wgAddress: s.wgAddress,
     wgDns: s.wgDns,
@@ -71,7 +65,6 @@ export function SettingsScreen() {
     adspowerApiBase: s.adspowerApiBase,
     basePort: String(s.basePort),
     allowLan: s.allowLan,
-    language: s.language,
     ...draft,
   };
 
@@ -87,7 +80,6 @@ export function SettingsScreen() {
     changedText(cur.adspowerApiBase, s.adspowerApiBase) ||
     cur.browserProvider !== s.browserProvider ||
     cur.allowLan !== s.allowLan ||
-    cur.language !== s.language ||
     (!Number.isNaN(portNum) && portNum !== s.basePort);
 
   const saving = busy.has("settings:save");
@@ -105,7 +97,6 @@ export function SettingsScreen() {
       adspowerApiKey: secretOrNull(secrets.adspowerKey),
       basePort: Number.isNaN(portNum) ? s.basePort : portNum,
       allowLan: cur.allowLan,
-      language: cur.language,
     });
     // On failure `run` shows the backend's message as an error toast and the form keeps its values.
     const res = await run("settings:save", () => api.saveSettings(payload), {
@@ -367,24 +358,6 @@ export function SettingsScreen() {
           label={t.settings.allowLan}
           description={t.settings.allowLanDesc}
         />
-      </Section>
-
-      <Section title={L.languageTitle} description={L.languageDesc}>
-        <Field label={t.settings.language}>
-          {() => (
-            <div>
-              <Segmented<AppLanguage>
-                label={t.settings.language}
-                value={cur.language}
-                onChange={(v) => patch({ language: v })}
-                options={[
-                  { value: "en", label: "English (EN)" },
-                  { value: "vi", label: "Tiếng Việt (VI)" },
-                ]}
-              />
-            </div>
-          )}
-        </Field>
       </Section>
 
       <Section title={L.wireproxyTitle} description={L.wireproxyDesc}>

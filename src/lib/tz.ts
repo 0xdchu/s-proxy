@@ -153,93 +153,72 @@ export function getTimezoneGroupInfo(
   tzBadge: string;
   groupLabel: string;
 } {
-  const isVi = lang === "vi";
   switch (tzGroup) {
     case "asia_utc7":
       return {
         shortPill: "🇻🇳 UTC+7 (SEA)",
         tzBadge: "UTC+7 • Asia/Ho_Chi_Minh",
-        groupLabel: isVi
-          ? "🇻🇳 UTC+7 (Asia/Ho_Chi_Minh) — Đông Nam Á (Việt Nam, Thái Lan, Indonesia, Campuchia)"
-          : "🇻🇳 UTC+7 (Asia/Ho_Chi_Minh) — Southeast Asia (Vietnam, Thailand, Indonesia, Cambodia)",
+        groupLabel: "🇻🇳 UTC+7 (Asia/Ho_Chi_Minh) — Southeast Asia (Vietnam, Thailand, Indonesia, Cambodia)",
       };
     case "asia_utc8":
       return {
         shortPill: "🇸🇬 UTC+8 (APAC)",
         tzBadge: "UTC+8 • Asia/Singapore",
-        groupLabel: isVi
-          ? "🇸🇬 UTC+8 (Asia/Singapore) — Hub Cáp Biển Châu Á & Tây Úc (Singapore, HK, Đài Loan, Malaysia, Perth)"
-          : "🇸🇬 UTC+8 (Asia/Singapore) — APAC Cable Hubs & WA (Singapore, HK, Taiwan, Malaysia, Perth)",
+        groupLabel: "🇸🇬 UTC+8 (Asia/Singapore) — APAC Cable Hubs & WA (Singapore, HK, Taiwan, Malaysia, Perth)",
       };
     case "asia_utc9":
       return {
         shortPill: "🇯🇵 UTC+9 (JP/KR)",
         tzBadge: "UTC+9 • Asia/Tokyo",
-        groupLabel: isVi
-          ? "🇯🇵 UTC+9 (Asia/Tokyo) — Đông Á Băng Thông Lớn (Nhật Bản, Hàn Quốc)"
-          : "🇯🇵 UTC+9 (Asia/Tokyo) — East Asia High-Speed Backbone (Japan, South Korea)",
+        groupLabel: "🇯🇵 UTC+9 (Asia/Tokyo) — East Asia High-Speed Backbone (Japan, South Korea)",
       };
     case "us_east":
       return {
         shortPill: "🇺🇸 UTC-5 (US East)",
         tzBadge: "UTC-5 • America/New_York",
-        groupLabel: isVi
-          ? "🇺🇸 UTC-5 (America/New_York) — Hoa Kỳ & Canada Bờ Đông (NY, Miami, Atlanta, Ashburn, Boston, Toronto)"
-          : "🇺🇸 UTC-5 (America/New_York) — US & Canada East Coast (NY, Miami, Atlanta, Ashburn, Boston, Toronto)",
+        groupLabel: "🇺🇸 UTC-5 (America/New_York) — US & Canada East Coast (NY, Miami, Atlanta, Ashburn, Boston, Toronto)",
       };
     case "us_central":
       return {
         shortPill: "🇺🇸 UTC-6 (US Central)",
         tzBadge: "UTC-6 • America/Chicago",
-        groupLabel: isVi
-          ? "🇺🇸 UTC-6 (America/Chicago) — Hoa Kỳ Miền Trung (Dallas, Houston, Chicago, Nashville, Omaha, Kansas)"
-          : "🇺🇸 UTC-6 (America/Chicago) — US Central (Dallas, Houston, Chicago, Nashville, Omaha, Kansas)",
+        groupLabel: "🇺🇸 UTC-6 (America/Chicago) — US Central (Dallas, Houston, Chicago, Nashville, Omaha, Kansas)",
       };
     case "us_mountain":
       return {
         shortPill: "🇺🇸 UTC-7 (US Mountain)",
         tzBadge: "UTC-7 • America/Denver",
-        groupLabel: isVi
-          ? "🇺🇸 UTC-7 (America/Denver) — Hoa Kỳ Miền Núi (Denver, Salt Lake City, Phoenix)"
-          : "🇺🇸 UTC-7 (America/Denver) — US Mountain (Denver, Salt Lake City, Phoenix)",
+        groupLabel: "🇺🇸 UTC-7 (America/Denver) — US Mountain (Denver, Salt Lake City, Phoenix)",
       };
     case "us_west":
       return {
         shortPill: "🇺🇸 UTC-8 (US West)",
         tzBadge: "UTC-8 • America/Los_Angeles",
-        groupLabel: isVi
-          ? "🇺🇸 UTC-8 (America/Los_Angeles) — Hoa Kỳ & Canada Bờ Tây (LA, Seattle, San Jose, SF, Las Vegas, Vancouver)"
-          : "🇺🇸 UTC-8 (America/Los_Angeles) — US & Canada West Coast (LA, Seattle, San Jose, SF, Las Vegas, Vancouver)",
+        groupLabel: "🇺🇸 UTC-8 (America/Los_Angeles) — US & Canada West Coast (LA, Seattle, San Jose, SF, Las Vegas, Vancouver)",
       };
     case "eu_west":
       return {
         shortPill: "🇬🇧 UTC+0 (UK/IE)",
         tzBadge: "UTC+0 • Europe/London",
-        groupLabel: isVi
-          ? "🇬🇧 UTC+0 (Europe/London) — Anh Quốc & Ireland (London, Manchester, Glasgow, Dublin)"
-          : "🇬🇧 UTC+0 (Europe/London) — UK & Ireland (London, Manchester, Glasgow, Dublin)",
+        groupLabel: "🇬🇧 UTC+0 (Europe/London) — UK & Ireland (London, Manchester, Glasgow, Dublin)",
       };
     case "eu_central":
       return {
         shortPill: "🇩🇪 UTC+1 (EU Central)",
         tzBadge: "UTC+1 • Europe/Berlin",
-        groupLabel: isVi
-          ? "🇩🇪 UTC+1 (Europe/Berlin) — Trung Âu (Frankfurt, Amsterdam, Paris, Zurich, Milan, Madrid)"
-          : "🇩🇪 UTC+1 (Europe/Berlin) — Central Europe (Frankfurt, Amsterdam, Paris, Zurich, Milan, Madrid)",
+        groupLabel: "🇩🇪 UTC+1 (Europe/Berlin) — Central Europe (Frankfurt, Amsterdam, Paris, Zurich, Milan, Madrid)",
       };
     case "au_east":
       return {
         shortPill: "🇦🇺 UTC+10 (AU East)",
         tzBadge: "UTC+10 • Australia/Sydney",
-        groupLabel: isVi
-          ? "🇦🇺 UTC+10 (Australia/Sydney) — Đông Úc (Sydney, Melbourne, Brisbane)"
-          : "🇦🇺 UTC+10 (Australia/Sydney) — Australia East (Sydney, Melbourne, Brisbane)",
+        groupLabel: "🇦🇺 UTC+10 (Australia/Sydney) — Australia East (Sydney, Melbourne, Brisbane)",
       };
     default:
       return {
         shortPill: "⚙ Custom",
-        tzBadge: utcOffset && ianaTimezone ? `${utcOffset} • ${ianaTimezone}` : isVi ? "Tùy chỉnh" : "Custom",
-        groupLabel: isVi ? "⚙ Máy chủ Tùy chỉnh (.conf)" : "⚙ Custom Imported Servers (.conf)",
+        tzBadge: utcOffset && ianaTimezone ? `${utcOffset} • ${ianaTimezone}` : "Custom",
+        groupLabel: "⚙ Custom Imported Servers (.conf)",
       };
   }
 }

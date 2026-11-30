@@ -19,7 +19,7 @@ export function settingsPayloadFrom(
     adspowerApiKey: null,
     basePort: s.basePort,
     allowLan: s.allowLan,
-    language: s.language,
+    language: "en", // UI is English-only; this also migrates an old "vi" state file
     wireproxyPath: s.wireproxyPath,
     killSwitchEnabled: s.killSwitchEnabled,
     dnsLeakProtection: s.dnsLeakProtection,
