@@ -122,7 +122,10 @@ export function HubProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!pollMs) return;
     let cancelled = false;
+    let inFlight = false; // never overlap polls: a slow older one must not overwrite a newer snapshot
     const id = window.setInterval(async () => {
+      if (inFlight) return;
+      inFlight = true;
       const startedAt = seq.current;
       try {
         const fresh = await api.getHubSnapshot();
@@ -130,6 +133,8 @@ export function HubProvider({ children }: { children: ReactNode }) {
         dispatch({ type: "snapshot", snapshot: fresh });
       } catch {
         /* transient IPC failure: next tick retries */
+      } finally {
+        inFlight = false;
       }
     }, pollMs);
     return () => {

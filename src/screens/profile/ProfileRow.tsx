@@ -89,13 +89,13 @@ export function ProfileRow({
     actions = (
       <>
         <Tip content={why} wrapDisabled>
-          <Button variant="primary" size="sm" className="pf-btn-main" loading={working} disabled={!!why} onClick={start}>
+          <Button data-pf-action="" variant="primary" size="sm" className="pf-btn-main" loading={working} disabled={!!why} onClick={start}>
             {t.start}
           </Button>
         </Tip>
         {manual ? (
           <Tip content={t.removeTip}>
-            <Button variant="ghost" size="sm" disabled={working} onClick={remove}>
+            <Button data-pf-action="" variant="ghost" size="sm" disabled={working} onClick={remove}>
               {t.remove}
             </Button>
           </Tip>
@@ -111,7 +111,7 @@ export function ProfileRow({
         </StatusLine>
       );
       actions = (
-        <Button size="sm" className="pf-btn-main" disabled>
+        <Button data-pf-action="" size="sm" className="pf-btn-main" disabled>
           {t.cancel}
         </Button>
       );
@@ -128,7 +128,7 @@ export function ProfileRow({
         </>
       );
       actions = (
-        <Button size="sm" className="pf-btn-main" loading={working} onClick={stop}>
+        <Button data-pf-action="" size="sm" className="pf-btn-main" loading={working} onClick={stop}>
           {t.cancel}
         </Button>
       );
@@ -188,7 +188,7 @@ export function ProfileRow({
       </>
     );
     actions = (
-      <Button size="sm" className="pf-btn-main" loading={working} onClick={stop}>
+      <Button data-pf-action="" size="sm" className="pf-btn-main" loading={working} onClick={stop}>
         {t.stop}
       </Button>
     );
@@ -206,11 +206,11 @@ export function ProfileRow({
     actions = (
       <>
         <Tip content={ready ? "" : t.needSetupTip} wrapDisabled>
-          <Button variant="primary" size="sm" className="pf-btn-main" loading={working} disabled={!ready} onClick={start}>
+          <Button data-pf-action="" variant="primary" size="sm" className="pf-btn-main" loading={working} disabled={!ready} onClick={start}>
             {t.retry}
           </Button>
         </Tip>
-        <Button variant="ghost" size="sm" disabled={working} onClick={stop}>
+        <Button data-pf-action="" variant="ghost" size="sm" disabled={working} onClick={stop}>
           {t.dismiss}
         </Button>
       </>

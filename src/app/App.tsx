@@ -1,5 +1,5 @@
 import { GearIcon, PersonIcon } from "@radix-ui/react-icons";
-import type { ReactElement } from "react";
+import { useEffect, useRef, useState, type ReactElement } from "react";
 import { ConfirmProvider, TipProvider, ToastProvider, Tabs, TabsContent, TabsList, TabsTrigger } from "../ui";
 import { HubProvider } from "./store";
 import { NavProvider, useNav, type AdvancedTab } from "./nav";
@@ -62,6 +62,12 @@ function Rail() {
 function AdvancedArea() {
   const t = useT();
   const { advanced, setAdvanced } = useNav();
+  // A screen mounts on its first visit and then STAYS mounted (hidden), so filters, half-typed
+  // forms and one-time effects (e.g. the Linker's first fetch) survive tab switches.
+  const [visited, setVisited] = useState<ReadonlySet<AdvancedTab>>(() => new Set([advanced]));
+  useEffect(() => {
+    setVisited((v) => (v.has(advanced) ? v : new Set(v).add(advanced)));
+  }, [advanced]);
   const tabs: Array<[AdvancedTab, string, ReactElement]> = [
     ["hub", t.tabs.proxyHub, <HubScreen key="hub" />],
     ["status", t.tabs.statusTab, <StatusScreen key="status" />],
@@ -80,8 +86,8 @@ function AdvancedArea() {
         ))}
       </TabsList>
       {tabs.map(([id, , screen]) => (
-        <TabsContent key={id} value={id} className="adv-content">
-          {screen}
+        <TabsContent key={id} value={id} className="adv-content" forceMount hidden={advanced !== id}>
+          {visited.has(id) || advanced === id ? screen : null}
         </TabsContent>
       ))}
     </Tabs>
@@ -90,10 +96,25 @@ function AdvancedArea() {
 
 function Shell() {
   const { tab } = useNav();
+  const mainRef = useRef<HTMLElement>(null);
+  const [advancedMounted, setAdvancedMounted] = useState(tab === "advanced");
+  useEffect(() => {
+    if (tab === "advanced") setAdvancedMounted(true);
+    mainRef.current?.scrollTo({ top: 0 }); // panes share one scroller: start each at the top
+  }, [tab]);
   return (
     <div className="shell">
       <Rail />
-      <main className="shell-main">{tab === "profiles" ? <ProfileScreen /> : <AdvancedArea />}</main>
+      <main className="shell-main" ref={mainRef}>
+        <div hidden={tab !== "profiles"}>
+          <ProfileScreen />
+        </div>
+        {advancedMounted ? (
+          <div hidden={tab !== "advanced"}>
+            <AdvancedArea />
+          </div>
+        ) : null}
+      </main>
     </div>
   );
 }

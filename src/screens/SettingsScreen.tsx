@@ -36,9 +36,9 @@ const secretOrNull = (v: string): string | null => {
 
 function Section({ title, description, children }: { title: string; description: string; children: ReactNode }) {
   return (
-    <Card className="st-card">
+    <Card className="set-card">
       <CardHeader title={title} description={description} />
-      <div className="st-body">{children}</div>
+      <div className="set-body">{children}</div>
     </Card>
   );
 }
@@ -154,10 +154,10 @@ export function SettingsScreen() {
   const installing = busy.has("settings:wireproxy");
 
   return (
-    <form className="st" onSubmit={(e) => void onSubmit(e)} noValidate>
-      <header className="st-head">
-        <h2 className="st-title">{t.settings.title}</h2>
-        <p className="st-sub">{t.settings.subtitle}</p>
+    <form className="set" onSubmit={(e) => void onSubmit(e)} noValidate>
+      <header className="set-head">
+        <h2 className="set-title">{t.settings.title}</h2>
+        <p className="set-sub">{t.settings.subtitle}</p>
       </header>
 
       <Section title={L.vpnTitle} description={L.vpnDesc}>
@@ -169,7 +169,7 @@ export function SettingsScreen() {
               <Button
                 size="sm"
                 variant="ghost"
-                className="st-link"
+                className="set-link"
                 icon={<ExternalLinkIcon />}
                 onClick={() => void openKeyPage()}
               >
@@ -193,7 +193,7 @@ export function SettingsScreen() {
           )}
         </Field>
 
-        <div className="st-row">
+        <div className="set-row">
           <Field label={t.settings.wgAddress} hint={L.wgAddressHint}>
             {(id, describedBy) => (
               <TextInput
@@ -222,13 +222,13 @@ export function SettingsScreen() {
           </Field>
         </div>
 
-        <div className="st-import">
-          <div className="st-import-head">
-            <h3 className="st-subtitle">{L.importTitle}</h3>
+        <div className="set-import">
+          <div className="set-import-head">
+            <h3 className="set-subtitle">{L.importTitle}</h3>
             <p className="ui-hint">{t.settings.importConfDesc}</p>
           </div>
           <textarea
-            className="st-conf ui-input is-mono"
+            className="set-conf ui-input is-mono"
             rows={4}
             spellCheck={false}
             autoComplete="off"
@@ -237,7 +237,7 @@ export function SettingsScreen() {
             onChange={(e) => setConf(e.target.value)}
             placeholder={t.settings.importConfPlaceholder}
           />
-          <div className="st-actions">
+          <div className="set-actions">
             <Button
               variant="secondary"
               icon={<DownloadIcon />}
@@ -283,7 +283,7 @@ export function SettingsScreen() {
         </Field>
 
         {cur.browserProvider === "adspower" && (
-          <div className="st-row">
+          <div className="set-row">
             <Field label={t.settings.adspowerApiBase} hint={t.settings.adspowerHint}>
               {(id, describedBy) => (
                 <TextInput
@@ -333,7 +333,7 @@ export function SettingsScreen() {
           </Field>
         )}
 
-        {cur.browserProvider === "manual" && <p className="st-note">{L.manualNote}</p>}
+        {cur.browserProvider === "manual" && <p className="set-note">{L.manualNote}</p>}
       </Section>
 
       <Section title={L.networkTitle} description={L.networkDesc}>
@@ -342,7 +342,7 @@ export function SettingsScreen() {
             <TextInput
               id={id}
               aria-describedby={describedBy}
-              className="st-port"
+              className="set-port"
               type="number"
               inputMode="numeric"
               min={1024}
@@ -361,11 +361,11 @@ export function SettingsScreen() {
       </Section>
 
       <Section title={L.wireproxyTitle} description={L.wireproxyDesc}>
-        <div className="st-wireproxy">
+        <div className="set-wireproxy">
           <Badge tone={s.wireproxyReady ? "success" : "danger"}>
             {s.wireproxyReady ? t.settings.wireproxyReady : t.settings.wireproxyMissing}
           </Badge>
-          <span className="st-path is-mono" title={s.wireproxyPath || L.wireproxyAuto}>
+          <span className="set-path is-mono" title={s.wireproxyPath || L.wireproxyAuto}>
             {s.wireproxyPath || L.wireproxyAuto}
           </span>
           <Button variant="secondary" icon={<DownloadIcon />} loading={installing} onClick={() => void installWireproxy()}>
@@ -374,9 +374,9 @@ export function SettingsScreen() {
         </div>
       </Section>
 
-      <div className="st-savebar">
-        <span className="st-state" role="status">
-          {dirty ? <Badge tone="warning">{L.unsaved}</Badge> : <span className="st-saved">{L.allSaved}</span>}
+      <div className="set-savebar">
+        <span className="set-state" role="status">
+          {dirty ? <Badge tone="warning">{L.unsaved}</Badge> : <span className="set-saved">{L.allSaved}</span>}
         </span>
         <Tip content={dirty ? null : L.nothingToSave} wrapDisabled>
           <Button type="submit" variant="primary" disabled={!dirty} loading={saving}>

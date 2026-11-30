@@ -13,7 +13,7 @@ status: building   # draft -> approved -> planned -> building -> verified -> shi
 5. Chạy được trong WebView thật với CSP hiện tại (`style-src 'self'`): không có vi phạm CSP làm hỏng chức năng (kiểm bằng cách tái tạo CSP trong trang xem thử và đọc console).
 6. Cửa sổ tối thiểu 740x520 dùng được; không có chữ tràn/ngắt dòng vô nghĩa.
 
-**Constraints** — Không thêm gì ngoài: react, react-dom, @vitejs/plugin-react, @types/react(+dom), các gói @radix-ui/react-* kể trên, @radix-ui/colors, @radix-ui/react-icons. Không Tailwind, không state library (React context + useReducer). Mọi mạng/VPN ở Rust. Không nới CSP; tránh component Radix cần `<style>` nội tuyến (ScrollArea). Bundle: mục tiêu ban đầu < 400 kB JS đã vượt (thực tế ~557 kB, 175 kB nén; React + Radix + dữ liệu địa lý); chấp nhận vì app tải từ đĩa cục bộ, chỉ tách mã nếu khởi động chậm.
+**Constraints** — Không thêm gì ngoài: react, react-dom, @vitejs/plugin-react, @types/react(+dom), các gói @radix-ui/react-* kể trên, @radix-ui/colors, @radix-ui/react-icons. Không Tailwind, không state library (React context + useReducer). Mọi mạng/VPN ở Rust. Không nới CSP; tránh component Radix cần `<style>` nội tuyến (ScrollArea). Bundle: mục tiêu ban đầu < 400 kB JS đã vượt (thực tế ~518 kB, 163 kB nén; React + Radix + dữ liệu địa lý); chấp nhận vì app tải từ đĩa cục bộ, chỉ tách mã nếu khởi động chậm.
 
 **Out of scope** — Chế độ tối; đổi hành vi hay thêm tính năng mới; notarize; đổi tên sản phẩm/logo; viết lại Rust.
 

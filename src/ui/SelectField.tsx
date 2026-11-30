@@ -23,6 +23,8 @@ export interface SelectFieldProps {
   disabled?: boolean;
   /** Accessible name when there is no visible <label>. */
   "aria-label"?: string;
+  /** Id of a hint/error element (Field passes it) so assistive tech reads it with the select. */
+  "aria-describedby"?: string;
   id?: string;
   className?: string;
   size?: "sm" | "md";
@@ -44,7 +46,7 @@ export function SelectField({
   const all: SelectGroup[] = groups ?? [{ options: options ?? [] }];
   return (
     <Select.Root value={value} onValueChange={onValueChange} disabled={disabled}>
-      <Select.Trigger id={id} className={`ui-select ui-select-${size} ${className ?? ""}`} aria-label={aria["aria-label"]}>
+      <Select.Trigger id={id} className={`ui-select ui-select-${size} ${className ?? ""}`} aria-label={aria["aria-label"]} aria-describedby={aria["aria-describedby"]}>
         <Select.Value placeholder={placeholder} />
         <Select.Icon className="ui-select-chevron">
           <ChevronDownIcon />

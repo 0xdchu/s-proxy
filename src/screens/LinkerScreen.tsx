@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ReloadIcon } from "@radix-ui/react-icons";
 import { api } from "../api";
 import { useNav } from "../app/nav";
@@ -12,12 +12,12 @@ import "./LinkerScreen.css";
 
 type ProxyMode = "socks5" | "http";
 type FetchStatus = "idle" | "loading" | "ok" | "error";
-/** Tagged with the provider it was made for: a provider switch silently makes it "idle" again. */
+/** Kept per provider: a switch shows the new provider's own state ("idle" until it has been fetched). */
 interface FetchState {
-  provider: BrowserProvider;
   status: FetchStatus;
   message: string;
 }
+const IDLE: FetchState = { status: "idle", message: "" };
 
 export function LinkerScreen() {
   const t = useT();
@@ -31,29 +31,35 @@ export function LinkerScreen() {
   const profiles = snapshot.browserProfiles;
   const slots = snapshot.slots;
 
-  const [fetchState, setFetchState] = useState<FetchState>({ provider, status: "idle", message: "" });
+  const [fetchStates, setFetchStates] = useState<Partial<Record<BrowserProvider, FetchState>>>({});
+  // Providers with a fetch in flight (a ref, so a stale closure cannot start a parallel one).
+  const inflight = useRef(new Set<BrowserProvider>());
   // Selections are keyed by `${provider}:${profileId}`: profile ids belong to one provider.
   const [slotSel, setSlotSel] = useState<Record<string, string>>({});
   const [modeSel, setModeSel] = useState<Record<string, ProxyMode>>({});
 
   const label = (p: BrowserProvider) => (p === "manual" ? t.profiles.providerManual : p === "adspower" ? "AdsPower" : "GoLogin");
-  const fetched: FetchState = fetchState.provider === provider ? fetchState : { provider, status: "idle", message: "" };
+  const fetched: FetchState = fetchStates[provider] ?? IDLE;
 
-  const fetchProfiles = async () => {
-    if (fetched.status === "loading") return;
-    const p = provider;
-    setFetchState({ provider: p, status: "loading", message: "" });
+  /** `p` is the provider to load for: right after a switch the closure's `provider` is still the old one. */
+  const fetchProfiles = async (p: BrowserProvider = provider) => {
+    if (inflight.current.has(p)) return;
+    inflight.current.add(p);
+    const record = (state: FetchState) => setFetchStates((m) => ({ ...m, [p]: state }));
+    record({ status: "loading", message: "" });
     try {
       applySnapshot(await api.fetchBrowserProfiles());
-      setFetchState({ provider: p, status: "ok", message: "" });
+      record({ status: "ok", message: "" });
     } catch (err) {
-      setFetchState({ provider: p, status: "error", message: String(err) });
+      record({ status: "error", message: String(err) });
       // The backend recorded the failure in its link state: refresh so nothing shows a stale "connected".
       try {
         applySnapshot(await api.getHubSnapshot());
       } catch {
         /* keep the error shown */
       }
+    } finally {
+      inflight.current.delete(p);
     }
   };
 
@@ -79,7 +85,7 @@ export function LinkerScreen() {
         /* the saved snapshot is already applied */
       }
     } else if (next === "adspower" || res.settings.hasGologinToken) {
-      void fetchProfiles();
+      void fetchProfiles(next);
     }
   };
 
@@ -137,6 +143,12 @@ export function LinkerScreen() {
   const statusTone = isLoading ? "busy" : isConnected ? "success" : isError ? "danger" : "neutral";
 
   const keyOf = (id: string) => `${provider}:${id}`;
+  // A remembered slot id may have been deleted since: only trust it while it still exists.
+  const slotIdFor = (profId: string): string => {
+    const picked = slotSel[keyOf(profId)];
+    if (picked && slots.some((s) => s.id === picked)) return picked;
+    return slots.find((s) => s.linkedProfileId === profId)?.id ?? slots[0]?.id ?? "";
+  };
 
   return (
     <div className="lk-screen">
@@ -198,7 +210,7 @@ export function LinkerScreen() {
               key={prof.id}
               prof={prof}
               slots={slots}
-              slotId={slotSel[keyOf(prof.id)] ?? slots.find((s) => s.linkedProfileId === prof.id)?.id ?? slots[0]?.id ?? ""}
+              slotId={slotIdFor(prof.id)}
               mode={modeSel[keyOf(prof.id)] ?? "socks5"}
               onSlot={(v) => setSlotSel((m) => ({ ...m, [keyOf(prof.id)]: v }))}
               onMode={(v) => setModeSel((m) => ({ ...m, [keyOf(prof.id)]: v }))}

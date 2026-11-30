@@ -25,6 +25,8 @@ export function SlotCard({ slot, actions }: { slot: ProxySlotView; actions: HubA
   const L = useLocal(HUB_L);
   /** Profile picked in this card; null = nothing picked yet (falls back to the linked one). */
   const [picked, setPicked] = useState<string | null>(null);
+  /** True from the Delete click until the confirm is answered and the command settles. */
+  const [deleting, setDeleting] = useState(false);
 
   const isRunning = slot.status === "running";
   const isWg = slot.mode === "userspace_wg";
@@ -117,6 +119,17 @@ export function SlotCard({ slot, actions }: { slot: ProxySlotView; actions: HubA
   const toggling = busy.has(`slot:toggle:${slot.id}`);
   const checking = busy.has(`slot:check:${slot.id}`);
   const switching = busy.has(`slot:switch:${slot.id}`);
+  const deleteBusy = deleting || busy.has(`slot:delete:${slot.id}`);
+
+  const onDelete = async () => {
+    if (deleteBusy) return;
+    setDeleting(true);
+    try {
+      await actions.deleteSlot(slot.id);
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   return (
     <article className="ui-card hub-slot" data-slot-id={slot.id}>
@@ -214,7 +227,7 @@ export function SlotCard({ slot, actions }: { slot: ProxySlotView; actions: HubA
           </Button>
         </div>
         <div className="hub-slot-actions-end">
-          <Button size="sm" variant="danger-ghost" icon={<TrashIcon />} onClick={() => void actions.deleteSlot(slot.id)}>
+          <Button size="sm" variant="danger-ghost" icon={<TrashIcon />} loading={deleteBusy} onClick={() => void onDelete()}>
             {t.hub.delete}
           </Button>
         </div>

@@ -11,9 +11,12 @@ export const STATUS_STRINGS = {
     verdictPartialReason: "Off: {list}. Turn them back on to avoid exposing your real ISP IP.",
     verdictUnsafeTitle: "Not safe",
     verdictUnsafeReasonOff: "A key protection is off: {list}. Your real ISP IP can be exposed.",
+    verdictUnsafeReasonSlots: "Problem on proxy slot: {list}. A leak was blocked or the kill-switch / an error stopped it. See the slot details below.",
     verdictUnsafeReasonLive: "An active leak risk was detected. See the details below.",
     verdictUnverifiedTitle: "Protections on, ISP IP not measured yet",
     verdictUnverifiedReason: "The real ISP IP is not known yet, so exit IPs cannot be compared. Press Refresh.",
+    verdictUnverifiedReasonProfile:
+      "This browser provider cannot be verified automatically. Open the profile and check ipinfo.io yourself to confirm the exit IP.",
     verdictDetail: "Technical detail",
 
     protectionsTitle: "Protections",

@@ -19,7 +19,18 @@ export function HubScreen() {
   const L = useLocal(HUB_L);
   const actions = useHubActions();
   const [dialog, setDialog] = useState<"bridge" | "multi" | null>(null);
+  const [checkingAll, setCheckingAll] = useState(false);
   const hasSlots = snapshot.slots.length > 0;
+
+  const checkAll = async () => {
+    if (checkingAll) return;
+    setCheckingAll(true);
+    try {
+      await actions.checkAll();
+    } finally {
+      setCheckingAll(false);
+    }
+  };
 
   return (
     <div className="hub-layout">
@@ -49,7 +60,7 @@ export function HubScreen() {
               <Button size="sm" variant="ghost" loading={busy.has("hub:stop-all")} onClick={() => void actions.stopAll()}>
                 {L.stopAll}
               </Button>
-              <Button size="sm" variant="ghost" onClick={() => void actions.checkAll()}>
+              <Button size="sm" variant="ghost" loading={checkingAll} onClick={() => void checkAll()}>
                 {L.checkAll}
               </Button>
               <Button size="sm" variant="ghost" onClick={() => void actions.copyAllSocks5()}>

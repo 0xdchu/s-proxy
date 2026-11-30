@@ -94,13 +94,9 @@ export function QuickConnectDeck() {
   }
 
   const isActiveRunning = activeSlot?.status === "running";
+  const quickBusy = busy.has("deck:quick") || Boolean(activeSlot && busy.has(`slot:toggle:${activeSlot.id}`));
 
   // ---- handlers ----
-  /** One-shot re-check after a start (the old deck waited a beat for the tunnel to settle). */
-  const scheduleVerify = (slotId: string, delayMs: number) => {
-    window.setTimeout(() => void verifyIp(slotId), delayMs);
-  };
-
   const verifyIp = async (slotId: string) => {
     toast(L.checking, "info");
     const res = await run(`slot:check:${slotId}`, () => api.checkSlotIp(slotId));
@@ -113,9 +109,12 @@ export function QuickConnectDeck() {
   };
 
   const toggleSlot = async (slotId: string, start: boolean) => {
+    if (busy.has(`slot:toggle:${slotId}`)) return;
+    // Pin the slot the user acted on, so the deck does not jump to another running slot.
+    setDeckSlotId(slotId);
     const res = await run(`slot:toggle:${slotId}`, () => api.toggleSlot(slotId, start));
     if (res && start && res.settings.autoVerifyIp && res.slots.find((s) => s.id === slotId)?.status === "running") {
-      scheduleVerify(slotId, 500);
+      await verifyIp(slotId);
     }
   };
 
@@ -134,21 +133,26 @@ export function QuickConnectDeck() {
       toast(L.needSlotToast, "info");
       return;
     }
+    const key = `deck:profile:${profileId}`;
+    if (busy.has(key)) return;
+    setDeckSlotId(slot.id);
     toast(L.assigning, "info");
+    let verify = false;
     await run(
-      `deck:profile:${profileId}`,
+      key,
       async () => {
         // Start the proxy first; a start failure throws and the profile is not re-pointed at a dead port.
         if (slot.status !== "running") {
           const started = await api.toggleSlot(slot.id, true);
-          if (started.settings.autoVerifyIp && started.slots.find((s) => s.id === slot.id)?.status === "running") {
-            scheduleVerify(slot.id, 500);
-          }
+          // Show the running slot even when the assign below fails.
+          applySnapshot(started);
+          verify = started.settings.autoVerifyIp && started.slots.find((s) => s.id === slot.id)?.status === "running";
         }
         return api.assignSlotToBrowserProfile(slot.id, profileId, "socks5");
       },
       { success: L.assigned }
     );
+    if (verify) await verifyIp(slot.id);
   };
 
   const fetchProfiles = async () => {
@@ -169,7 +173,9 @@ export function QuickConnectDeck() {
   };
 
   const quickConnect = async () => {
+    if (quickBusy) return;
     if (activeSlot) {
+      setDeckSlotId(activeSlot.id);
       await toggleSlot(activeSlot.id, activeSlot.status !== "running");
       return;
     }
@@ -192,16 +198,14 @@ export function QuickConnectDeck() {
           autoStart: true,
         };
     const res = await run("deck:quick", () => api.createSlot(payload), { success: L.slotCreated });
-    if (res?.settings.autoVerifyIp) {
-      const created = res.slots.find((s) => !prevIds.has(s.id) && s.status === "running");
-      if (created) scheduleVerify(created.id, 600);
-    }
+    const created = res?.slots.find((s) => !prevIds.has(s.id));
+    if (created) setDeckSlotId(created.id);
+    if (created && res?.settings.autoVerifyIp && created.status === "running") await verifyIp(created.id);
   };
 
-  const quickBusy = busy.has("deck:quick") || Boolean(activeSlot && busy.has(`slot:toggle:${activeSlot.id}`));
-
   // ---- list ----
-  const hasProfiles = snap.browserProfiles.length > 0;
+  // Manual profiles are managed on the Profile screen: they cannot be assigned from here.
+  const hasProfiles = provider !== "manual" && snap.browserProfiles.length > 0;
   const listTitle = hasProfiles
     ? fmt(L.listTitleProfiles, { provider: providerName, n: snap.browserProfiles.length })
     : fmt(L.listTitleSlots, { n: snap.slots.length || 3 });

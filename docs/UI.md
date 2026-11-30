@@ -7,7 +7,7 @@ The UI only renders the `HubSnapshot` the Rust backend returns and calls command
 src/main.tsx            entry
 src/app/                App (shell, rail, Advanced tabs), store.tsx (HubProvider/useHub), nav.tsx (useNav)
 src/api.ts              every backend command, typed (one place that calls invoke)
-src/i18n.ts             useT() shared dictionary, useLocal({vi,en}) per-screen strings, fmt()
+src/i18n.ts             useT() shared dictionary, useLocal({en}) per-screen strings, fmt()
 src/lib/                pure logic (timezone/geo/format/location grouping, settingsPayloadFrom)
 src/ui/                 shared components (below). Styles in ui/ui.css, tokens in styles/tokens.css
 src/screens/            one file (+ .css, .strings.ts, optional folder) per screen
@@ -32,7 +32,7 @@ The UI is **English only** for now (owner decision 2026-11-30). `const t = useT(
 const L = useLocal({ en: { title: "Profile" } }); // define the dict at module level
 fmt("Step {n}/{total}", { n: 3, total: 5 })
 ```
-To bring a language back: add it to `UiLanguage` (types.ts), give `DICTIONARY` and every `*.strings.ts` an entry, and make `useHub().lang` return it. `lib/` helpers still take a `lang` parameter and still contain Vietnamese branches; they receive "en".
+To bring a language back: add it to `UiLanguage` (types.ts), give `DICTIONARY` and every `*.strings.ts` an entry, and make `useHub().lang` return it.  `lib/` helpers still take a `lang` parameter (always "en"); their Vietnamese branches were removed.
 
 ## Components (`import { ... } from "../ui"`)
 | Component | Notes |
@@ -50,6 +50,8 @@ To bring a language back: add it to `UiLanguage` (types.ts), give `DICTIONARY` a
 Icons: `@radix-ui/react-icons` (never emoji as icons; flag emoji do not render on Windows: use `CodeChip`).
 
 ## Rules
+- Focus ring: a global `:focus-visible` OUTLINE (base.css). Never remove it or draw focus with `box-shadow` (components own their shadows). Text contrast >= 4.5:1 (tokens are checked: white on accent 5.2, badges on tints use the 12 steps).
+- Screens stay mounted after their first visit (App.tsx): filters and half-typed forms survive tab switches; one-time effects run once per session. Do not rely on unmount/mount to reset state.
 - Plain CSS files next to the screen (`Screen.css`), class names prefixed per screen (`pf-`, `hub-`, ...). Use tokens (`var(--space-3)`, `var(--text-2)`, `var(--accent)`...), never raw hex.
 - No `innerHTML`/`dangerouslySetInnerHTML`, no `window.confirm/alert/prompt`, no inline `<style>`: the CSP is `style-src 'self'` and must never be loosened. `style={{...}}` (CSSOM) is fine.
 - Radix components that inject `<style>` (ScrollArea) are not used. `react-remove-scroll` (inside Dialog/AlertDialog/Select) logs a harmless blocked-inline-style CSP report; that is expected.

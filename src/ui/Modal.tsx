@@ -24,7 +24,7 @@ export function Modal({
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className="ui-overlay" />
-        <Dialog.Content className="ui-dialog" aria-describedby={description ? undefined : undefined}>
+        <Dialog.Content className="ui-dialog">
           <Dialog.Title className="ui-dialog-title">{title}</Dialog.Title>
           {description ? <Dialog.Description className="ui-dialog-body">{description}</Dialog.Description> : null}
           <div className="ui-dialog-content">{children}</div>

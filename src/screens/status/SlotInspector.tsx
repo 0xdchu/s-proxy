@@ -1,5 +1,5 @@
 import { ChevronRightIcon, ReloadIcon } from "@radix-ui/react-icons";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api } from "../../api";
 import { useHub } from "../../app/store";
 import { fmt, useLocal, useT } from "../../i18n";
@@ -39,13 +39,14 @@ function leakBadge(slot: ProxySlotView, t: I18nStrings): { tone: Tone; label: st
 export function SlotInspector() {
   const t = useT();
   const L = useLocal(STATUS_STRINGS);
-  const { snapshot, lang, busy, run } = useHub();
+  const { snapshot, busy, run } = useHub();
   const toast = useToast();
   const [pickedId, setPickedId] = useState("");
 
   const slots = snapshot.slots;
   const slot = slots.find((s) => s.id === pickedId) ?? slots[0];
-  const checkingAll = busy.has("slot:check-all");
+  const [checkingAll, setCheckingAll] = useState(false);
+  const checkAllRunning = useRef(false);
 
   async function checkSlot(slotId: string): Promise<void> {
     const res = await run(`slot:check:${slotId}`, () => api.checkSlotIp(slotId));
@@ -59,14 +60,22 @@ export function SlotInspector() {
   }
 
   async function checkAll(): Promise<void> {
+    if (checkAllRunning.current) return;
     const running = slots.filter((s) => s.status === "running");
     if (running.length === 0) {
       toast(L.checkAllNone, "info");
       return;
     }
+    checkAllRunning.current = true;
+    setCheckingAll(true);
     toast(fmt(L.checkAllStart, { n: running.length }), "info");
-    // Sequential on purpose: each check goes through its own tunnel and the provider API is rate-limited.
-    for (const s of running) await checkSlot(s.id);
+    try {
+      // Sequential on purpose: each check goes through its own tunnel and the provider API is rate-limited.
+      for (const s of running) await checkSlot(s.id);
+    } finally {
+      checkAllRunning.current = false;
+      setCheckingAll(false);
+    }
   }
 
   return (
@@ -80,7 +89,7 @@ export function SlotInspector() {
             variant="secondary"
             icon={<ReloadIcon />}
             loading={checkingAll}
-            disabled={slots.length === 0}
+            disabled={slots.length === 0 || checkingAll}
             onClick={() => void checkAll()}
           >
             {L.checkAll}
@@ -113,7 +122,7 @@ export function SlotInspector() {
                 );
               })}
             </ul>
-            <SlotDetail slot={slot} lang={lang} onCheck={() => void checkSlot(slot.id)} checking={busy.has(`slot:check:${slot.id}`)} />
+            <SlotDetail slot={slot} onCheck={() => void checkSlot(slot.id)} checking={busy.has(`slot:check:${slot.id}`)} />
           </div>
         )}
       </div>
@@ -123,12 +132,10 @@ export function SlotInspector() {
 
 function SlotDetail({
   slot,
-  lang,
   onCheck,
   checking,
 }: {
   slot: ProxySlotView;
-  lang: string;
   onCheck: () => void;
   checking: boolean;
 }) {
@@ -140,7 +147,7 @@ function SlotDetail({
   const running = slot.status === "running";
   const checkedAt =
     egress && egress.checkedAtEpochS > 0
-      ? new Date(egress.checkedAtEpochS * 1000).toLocaleString(lang === "vi" ? "vi-VN" : "en-US")
+      ? new Date(egress.checkedAtEpochS * 1000).toLocaleString("en-US")
       : L.neverChecked;
   const place = egress ? [egress.city, egress.country].filter(Boolean).join(", ") : "";
 

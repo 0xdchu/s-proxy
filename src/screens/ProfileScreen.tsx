@@ -110,7 +110,7 @@ export function ProfileScreen() {
   useEffect(() => {
     if (!refocus) return;
     document
-      .querySelector<HTMLElement>(`[data-pf-row="${CSS.escape(refocus)}"] button:not(:disabled)`)
+      .querySelector<HTMLElement>(`[data-pf-row="${CSS.escape(refocus)}"] [data-pf-action]:not(:disabled)`)
       ?.focus();
     setRefocus(null);
   }, [refocus]);
@@ -205,7 +205,14 @@ export function ProfileScreen() {
           onUseManual={() => void switchSource("manual")}
           onOpenKey={openKeyPage}
           onImportConf={() => goAdvanced("settings")}
-          onInstall={() => void run("pf:wireproxy", () => api.installWireproxy(), { success: L.installedToast })}
+          onInstall={() => {
+            if (busy.has("pf:wireproxy")) return;
+            toast(L.installing, "info");
+            void run("pf:wireproxy", () => api.installWireproxy(), {
+              success: L.installedToast,
+              errorPrefix: L.installError,
+            });
+          }}
         />
       ) : null}
 

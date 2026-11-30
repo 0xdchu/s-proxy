@@ -9,9 +9,9 @@
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
 
   /* brand */
-  --accent: #3b7bf6;
-  --accent-hover: #2563eb;
-  --accent-active: #1d4fd0;
+  --accent: #2563eb; /* the logo blue; white on it is 5.2:1 */
+  --accent-hover: #1d4fd0;
+  --accent-active: #1a44b8;
   --accent-soft: #ebf2ff;
   --accent-text: #1d4fd0;
 
@@ -26,7 +26,7 @@
   --text: var(--slate-12);
   --text-2: var(--slate-11); /* >= 4.5:1 on white */
 
-  /* semantic (text tones are the 11 steps: AA on their 3 backgrounds) */
+  /* semantic: text-on-white uses the 11 steps (AA); badges on a tint use the 12 steps (see ui.css) */
   --ok: var(--green-9);
   --ok-bg: var(--green-3);
   --ok-text: var(--green-11);

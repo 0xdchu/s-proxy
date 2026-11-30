@@ -3,7 +3,7 @@ export const DECK_STRINGS = {
   en: {
     ariaLabel: "Quick connect",
     connectedTitle: "Connected",
-    connectedSub: "safe & leak-protected",
+    connectedSub: "tunnel up",
     idleTitle: "Connect",
     idleSub: "to stay safe",
     signalOnline: "Tunnel active",

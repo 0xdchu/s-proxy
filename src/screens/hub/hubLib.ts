@@ -5,7 +5,7 @@ import type { AppLanguage, ProxySlotView, SettingsView, SurfsharkLocation } from
 /** Windows does not render emoji flags/dots: drop them from the (verbatim) lib labels. */
 export function stripEmoji(s: string): string {
   return s
-    .replace(/[\u{1F1E6}-\u{1F1FF}\u{1F300}-\u{1FAFF}⚙️‍]/gu, "")
+    .replace(/[\u{1F1E6}-\u{1F1FF}\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}]/gu, "")
     .replace(/\s{2,}/g, " ")
     .replace(/\(\s+/g, "(")
     .trim();

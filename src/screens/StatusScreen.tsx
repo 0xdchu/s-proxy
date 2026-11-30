@@ -100,8 +100,13 @@ export function StatusScreen() {
   // Kill-switch and tunnel-only DNS are what makes a leak impossible: turning either off is "not safe", not just "partial".
   const coreOff = !s.killSwitchEnabled || !s.dnsLeakProtection;
   const level = snapshot.protection.level;
+  // A slot that leaked, tripped its kill-switch or errored is a problem even when the overall level says "idle".
+  const badSlots = snapshot.slots.filter(
+    (slot) => slot.egress?.leakStatus === "leak_blocked" || slot.status === "kill_switch" || slot.status === "error",
+  );
+  const badSlotList = badSlots.map((slot) => slot.name || L.unnamed).join(", ");
   const verdict: Verdict =
-    coreOff || level === "unsafe" ? "unsafe" : !allActive ? "partial" : level === "unverified" ? "unverified" : "safe";
+    coreOff || level === "unsafe" || badSlots.length > 0 ? "unsafe" : !allActive ? "partial" : level === "unverified" ? "unverified" : "safe";
   const offList = off.map((f) => f.name).join(", ");
   const verdictTitle = {
     safe: L.verdictSafeTitle,
@@ -111,9 +116,13 @@ export function StatusScreen() {
   }[verdict];
   const verdictReason = {
     safe: L.verdictSafeReason,
-    unverified: L.verdictUnverifiedReason,
+    unverified: snapshot.protection.reason === "profile_not_proven" ? L.verdictUnverifiedReasonProfile : L.verdictUnverifiedReason,
     partial: fmt(L.verdictPartialReason, { list: offList }),
-    unsafe: coreOff ? fmt(L.verdictUnsafeReasonOff, { list: offList }) : L.verdictUnsafeReasonLive,
+    unsafe: coreOff
+      ? fmt(L.verdictUnsafeReasonOff, { list: offList })
+      : level !== "unsafe" && badSlots.length > 0
+        ? fmt(L.verdictUnsafeReasonSlots, { list: badSlotList })
+        : L.verdictUnsafeReasonLive,
   }[verdict];
   const verdictIcon: ReactNode =
     verdict === "safe" ? <CheckCircledIcon /> : verdict === "unsafe" ? <CrossCircledIcon /> : <ExclamationTriangleIcon />;
