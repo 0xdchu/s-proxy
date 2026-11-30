@@ -50,7 +50,7 @@ To bring a language back: add it to `UiLanguage` (types.ts), give `DICTIONARY` a
 Icons: `@radix-ui/react-icons` (never emoji as icons; flag emoji do not render on Windows: use `CodeChip`).
 
 ## Rules
-- Focus ring: a global `:focus-visible` OUTLINE (base.css). Never remove it or draw focus with `box-shadow` (components own their shadows). Text contrast >= 4.5:1 (tokens are checked: white on accent 5.2, badges on tints use the 12 steps).
+- Focus ring: a global `:focus-visible` OUTLINE (base.css). Never remove it or draw focus with `box-shadow` (components own their shadows); text inputs are the one exception (border + 3px soft ring, outline off). Text contrast >= 4.5:1 (tokens are checked: white on accent 5.2, badges on tints use the 12 steps).
 - Screens stay mounted after their first visit (App.tsx): filters and half-typed forms survive tab switches; one-time effects run once per session. Do not rely on unmount/mount to reset state.
 - Plain CSS files next to the screen (`Screen.css`), class names prefixed per screen (`pf-`, `hub-`, ...). Use tokens (`var(--space-3)`, `var(--text-2)`, `var(--accent)`...), never raw hex.
 - No `innerHTML`/`dangerouslySetInnerHTML`, no `window.confirm/alert/prompt`, no inline `<style>`: the CSP is `style-src 'self'` and must never be loosened. `style={{...}}` (CSSOM) is fine.

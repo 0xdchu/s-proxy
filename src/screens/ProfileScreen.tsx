@@ -50,7 +50,7 @@ export function ProfileScreen() {
   const { snapshot, run, busy, applySnapshot } = useHub();
   const t = useT().profiles;
   const L = useLocal(PROFILE_STRINGS);
-  const { goAdvanced } = useNav();
+  const { goAdvanced, tab } = useNav();
   const toast = useToast();
 
   const { setup, countries, profiles } = snapshot;
@@ -98,14 +98,15 @@ export function ProfileScreen() {
     }
   }, [applySnapshot]);
 
-  // First time the screen shows and the browser link was never tried: connect once.
+  // First time the screen is SHOWN and the browser link was never tried: connect once. (The pane stays
+  // mounted while hidden, so a provider switched elsewhere must not start a background fetch here.)
   useEffect(() => {
-    if (autoConnectTried) return;
+    if (autoConnectTried || tab !== "profiles") return;
     if (provider === "adspower" && setup.browser.state === "idle" && profiles.length === 0) {
       autoConnectTried = true;
       void refresh();
     }
-  }, [provider, setup.browser.state, profiles.length, refresh]);
+  }, [tab, provider, setup.browser.state, profiles.length, refresh]);
 
   useEffect(() => {
     if (!refocus) return;

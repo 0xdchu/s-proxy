@@ -2,6 +2,7 @@ import { ChevronRightIcon, ReloadIcon } from "@radix-ui/react-icons";
 import { useRef, useState } from "react";
 import { api } from "../../api";
 import { useHub } from "../../app/store";
+import { useSharedUi } from "../../app/shared-ui";
 import { fmt, useLocal, useT } from "../../i18n";
 import { formatBytes } from "../../lib/format";
 import type { I18nStrings } from "../../strings";
@@ -45,7 +46,7 @@ export function SlotInspector() {
 
   const slots = snapshot.slots;
   const slot = slots.find((s) => s.id === pickedId) ?? slots[0];
-  const [checkingAll, setCheckingAll] = useState(false);
+  const { checkAllBusy: checkingAll, setCheckAllBusy: setCheckingAll } = useSharedUi();
   const checkAllRunning = useRef(false);
 
   async function checkSlot(slotId: string): Promise<void> {
@@ -60,7 +61,7 @@ export function SlotInspector() {
   }
 
   async function checkAll(): Promise<void> {
-    if (checkAllRunning.current) return;
+    if (checkAllRunning.current || checkingAll) return;
     const running = slots.filter((s) => s.status === "running");
     if (running.length === 0) {
       toast(L.checkAllNone, "info");

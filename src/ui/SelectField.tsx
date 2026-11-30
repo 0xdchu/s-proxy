@@ -23,7 +23,7 @@ export interface SelectFieldProps {
   disabled?: boolean;
   /** Accessible name when there is no visible <label>. */
   "aria-label"?: string;
-  /** Id of a hint/error element (Field passes it) so assistive tech reads it with the select. */
+  /** Pass Field's `describedBy` when the select sits inside a Field with a hint/error. */
   "aria-describedby"?: string;
   id?: string;
   className?: string;

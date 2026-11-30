@@ -1,6 +1,7 @@
 import { PlusIcon } from "@radix-ui/react-icons";
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { useHub } from "../app/store";
+import { useSharedUi } from "../app/shared-ui";
 import { useLocal, useT } from "../i18n";
 import { Button, EmptyState } from "../ui";
 import "./HubScreen.css";
@@ -19,15 +20,18 @@ export function HubScreen() {
   const L = useLocal(HUB_L);
   const actions = useHubActions();
   const [dialog, setDialog] = useState<"bridge" | "multi" | null>(null);
-  const [checkingAll, setCheckingAll] = useState(false);
+  const { checkAllBusy: checkingAll, setCheckAllBusy: setCheckingAll } = useSharedUi();
   const hasSlots = snapshot.slots.length > 0;
 
+  const checkAllRunning = useRef(false); // synchronous guard: state alone lags one render behind a fast double click
   const checkAll = async () => {
-    if (checkingAll) return;
+    if (checkAllRunning.current || checkingAll) return;
+    checkAllRunning.current = true;
     setCheckingAll(true);
     try {
       await actions.checkAll();
     } finally {
+      checkAllRunning.current = false;
       setCheckingAll(false);
     }
   };

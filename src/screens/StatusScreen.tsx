@@ -102,7 +102,10 @@ export function StatusScreen() {
   const level = snapshot.protection.level;
   // A slot that leaked, tripped its kill-switch or errored is a problem even when the overall level says "idle".
   const badSlots = snapshot.slots.filter(
-    (slot) => slot.egress?.leakStatus === "leak_blocked" || slot.status === "kill_switch" || slot.status === "error",
+    (slot) =>
+      (slot.status === "running" && slot.egress?.leakStatus === "leak_blocked") ||
+      slot.status === "kill_switch" ||
+      slot.status === "error",
   );
   const badSlotList = badSlots.map((slot) => slot.name || L.unnamed).join(", ");
   const verdict: Verdict =

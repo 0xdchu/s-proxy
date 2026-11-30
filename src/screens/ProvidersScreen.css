@@ -25,7 +25,6 @@
   transition: background-color 150ms var(--ease), border-color 150ms var(--ease);
 }
 .pv-item:hover { background: var(--surface-3); }
-.pv-item:focus-visible { box-shadow: var(--focus-ring); }
 .pv-item[aria-current="true"] { background: var(--surface); border-color: var(--border); box-shadow: var(--shadow-sm); }
 .pv-logo { flex: none; border-radius: var(--radius-sm); }
 .pv-item-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }

@@ -46,7 +46,6 @@
   transition: background-color 150ms var(--ease), color 150ms var(--ease);
 }
 .st-info-btn:hover { background: var(--surface-3); color: var(--text); }
-.st-info-btn:focus-visible { box-shadow: var(--focus-ring); }
 
 /* ---- system components ---- */
 .st-sys { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: var(--space-4); margin: 0; }
@@ -71,7 +70,6 @@
   transition: background-color 150ms var(--ease);
 }
 .st-slot-btn:hover { background: var(--surface-3); }
-.st-slot-btn:focus-visible { box-shadow: var(--focus-ring); }
 .st-slot-btn[aria-current="true"] { background: var(--accent-soft); }
 .st-slot-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .st-slot-chevron { flex: none; color: var(--text-2); }

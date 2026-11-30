@@ -10,6 +10,9 @@ export interface SharedUi {
   /** Provider the catalog is filtered to ("all" = no filter); the Providers screen presets it. */
   catalogProvider: "all" | VpnProvider;
   setCatalogProvider: (v: "all" | VpnProvider) => void;
+  /** A "check all slot IPs" run is in flight (Hub and Status both offer it and both stay mounted). */
+  checkAllBusy: boolean;
+  setCheckAllBusy: (v: boolean) => void;
   /** Slot highlighted in the quick-connect deck ("" = none). */
   deckSlotId: string;
   setDeckSlotId: (v: string) => void;
@@ -29,11 +32,12 @@ export function useSharedUi(): SharedUi {
 export function SharedUiProvider({ children }: { children: ReactNode }) {
   const [catalogTz, setCatalogTz] = useState(() => detectSystemTimezoneInfo().tzGroup);
   const [catalogProvider, setCatalogProvider] = useState<"all" | VpnProvider>("all");
+  const [checkAllBusy, setCheckAllBusy] = useState(false);
   const [deckSlotId, setDeckSlotId] = useState("");
   const [deckLocationId, setDeckLocationId] = useState("");
   const value = useMemo(
-    () => ({ catalogTz, setCatalogTz, catalogProvider, setCatalogProvider, deckSlotId, setDeckSlotId, deckLocationId, setDeckLocationId }),
-    [catalogTz, catalogProvider, deckSlotId, deckLocationId]
+    () => ({ catalogTz, setCatalogTz, catalogProvider, setCatalogProvider, checkAllBusy, setCheckAllBusy, deckSlotId, setDeckSlotId, deckLocationId, setDeckLocationId }),
+    [catalogTz, catalogProvider, checkAllBusy, deckSlotId, deckLocationId]
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

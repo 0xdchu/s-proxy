@@ -21,7 +21,7 @@ src/
 dev/                          preview.html + mock-tauri.js: backend giả + CSP giống Tauri để chụp ảnh/đọc console
 ```
 - **Trạng thái:** một `useReducer` trong `HubProvider` giữ `HubSnapshot`; `run(action)` gọi `api.*`, áp snapshot trả về, báo lỗi bằng Toast. Poll `get_hub_snapshot` khi có profile `preparing` (700 ms) hoặc `on` (5 s) ở một hook `usePolling` duy nhất. Không có state library.
-- **Radix:** Tabs (Nâng cao), AlertDialog (xác nhận xóa, cảnh báo Impossible Travel), Dialog (thêm profile/Slot nếu cần), Select (quốc gia, máy chủ, nhà cung cấp), ToggleGroup (AdsPower|Manual), Switch (cài đặt bảo mật), Progress (bước 1..5), Tooltip (giải thích nút khóa), Toast (thông báo), Collapsible (chẩn đoán), Popover, Label, Separator. **Không dùng ScrollArea** (chèn `<style>` nội tuyến, bị CSP chặn).
+- **Radix:** Tabs (Nâng cao), AlertDialog (xác nhận xóa, cảnh báo Impossible Travel), Dialog (thêm profile/Slot nếu cần), Select (quốc gia, máy chủ, nhà cung cấp), ToggleGroup (AdsPower|Manual), Switch (cài đặt bảo mật), Progress (bước 1..5), Tooltip (giải thích nút khóa), Toast (thông báo), Collapsible (chẩn đoán), Label. **Không dùng ScrollArea** (chèn `<style>` nội tuyến, bị CSP chặn).
 - **Màu/icon:** `@radix-ui/colors` (slate, blue, green, amber, red; bản sáng) làm token; `@radix-ui/react-icons` thay mọi emoji-làm-icon. Cờ quốc gia: ô mã 2 chữ (Windows không vẽ emoji cờ).
 - **CSP:** giữ `style-src 'self'`. React `style={{}}` đặt qua CSSOM nên hợp lệ; chỉ thẻ `<style>` nội tuyến bị chặn. `dev/preview.html` bật đúng CSP của `tauri.conf.json` và kiểm `console` không có vi phạm làm mất chức năng.
 

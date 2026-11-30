@@ -11,13 +11,6 @@ import { LINKER_STRINGS } from "./LinkerScreen.strings";
 import "./LinkerScreen.css";
 
 type ProxyMode = "socks5" | "http";
-type FetchStatus = "idle" | "loading" | "ok" | "error";
-/** Kept per provider: a switch shows the new provider's own state ("idle" until it has been fetched). */
-interface FetchState {
-  status: FetchStatus;
-  message: string;
-}
-const IDLE: FetchState = { status: "idle", message: "" };
 
 export function LinkerScreen() {
   const t = useT();
@@ -31,7 +24,9 @@ export function LinkerScreen() {
   const profiles = snapshot.browserProfiles;
   const slots = snapshot.slots;
 
-  const [fetchStates, setFetchStates] = useState<Partial<Record<BrowserProvider, FetchState>>>({});
+  // Only the in-flight flag is local; ok/error/idle come from the backend (snapshot.setup.browser), so a
+  // fetch made on another screen is reflected here too.
+  const [loadingMap, setLoadingMap] = useState<Partial<Record<BrowserProvider, boolean>>>({});
   // Providers with a fetch in flight (a ref, so a stale closure cannot start a parallel one).
   const inflight = useRef(new Set<BrowserProvider>());
   // Selections are keyed by `${provider}:${profileId}`: profile ids belong to one provider.
@@ -39,19 +34,16 @@ export function LinkerScreen() {
   const [modeSel, setModeSel] = useState<Record<string, ProxyMode>>({});
 
   const label = (p: BrowserProvider) => (p === "manual" ? t.profiles.providerManual : p === "adspower" ? "AdsPower" : "GoLogin");
-  const fetched: FetchState = fetchStates[provider] ?? IDLE;
+  const link = snapshot.setup.browser;
 
   /** `p` is the provider to load for: right after a switch the closure's `provider` is still the old one. */
   const fetchProfiles = async (p: BrowserProvider = provider) => {
     if (inflight.current.has(p)) return;
     inflight.current.add(p);
-    const record = (state: FetchState) => setFetchStates((m) => ({ ...m, [p]: state }));
-    record({ status: "loading", message: "" });
+    setLoadingMap((m) => ({ ...m, [p]: true }));
     try {
       applySnapshot(await api.fetchBrowserProfiles());
-      record({ status: "ok", message: "" });
-    } catch (err) {
-      record({ status: "error", message: String(err) });
+    } catch {
       // The backend recorded the failure in its link state: refresh so nothing shows a stale "connected".
       try {
         applySnapshot(await api.getHubSnapshot());
@@ -60,12 +52,13 @@ export function LinkerScreen() {
       }
     } finally {
       inflight.current.delete(p);
+      setLoadingMap((m) => ({ ...m, [p]: false }));
     }
   };
 
   // Entering the screen with an empty list and a usable connection loads the profiles once (as before).
   useEffect(() => {
-    if (fetched.status === "idle" && profiles.length === 0 && (provider === "adspower" || snapshot.settings.hasGologinToken) && !isManual) {
+    if (link.state === "idle" && profiles.length === 0 && (provider === "adspower" || snapshot.settings.hasGologinToken) && !isManual) {
       void fetchProfiles();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -130,9 +123,9 @@ export function LinkerScreen() {
   }
 
   // ---- connection status line ----
-  const isLoading = fetched.status === "loading";
-  const isConnected = fetched.status === "ok" || (fetched.status === "idle" && profiles.length > 0);
-  const isError = fetched.status === "error";
+  const isLoading = loadingMap[provider] === true;
+  const isError = !isLoading && link.state === "error";
+  const isConnected = !isLoading && (link.state === "ok" || (link.state === "idle" && profiles.length > 0));
   const statusText = isLoading
     ? fmt(t.gologin.statusConnecting, { provider: label(provider) })
     : isConnected
@@ -172,9 +165,9 @@ export function LinkerScreen() {
             <Dot tone={statusTone} pulse={isLoading} />
             <span>{statusText}</span>
           </div>
-          {isError && fetched.message ? (
-            <p className="lk-status-detail" title={fetched.message}>
-              {fetched.message}
+          {isError && link.message ? (
+            <p className="lk-status-detail" title={link.message}>
+              {link.message}
             </p>
           ) : null}
         </div>

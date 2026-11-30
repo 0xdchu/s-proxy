@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { DownloadIcon, ExternalLinkIcon, UploadIcon } from "@radix-ui/react-icons";
 import { api, openExternal } from "../api";
 import { useHub } from "../app/store";
@@ -56,6 +56,12 @@ export function SettingsScreen() {
   const fileRef = useRef<HTMLInputElement>(null);
 
   const patch = (p: Partial<Draft>) => setDraft((d) => ({ ...d, ...p }));
+
+  // The provider can also be switched from the Profile or Linker screen (this pane stays mounted):
+  // drop a stale provider edit so a later Save cannot undo that switch.
+  useEffect(() => {
+    setDraft(({ browserProvider: _drop, ...rest }) => rest);
+  }, [s.browserProvider]);
   const setSecret = (p: Partial<Secrets>) => setSecrets((x) => ({ ...x, ...p }));
   const chooseProvider = (v: BrowserProvider) => {
     patch({ browserProvider: v });

@@ -232,7 +232,6 @@
 }
 .ui-tabs-trigger:hover { color: var(--text); }
 .ui-tabs-trigger[data-state="active"] { background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); }
-.ui-tabs-content { outline: none; }
 
 /* ---------- Segmented (ToggleGroup) ---------- */
 .ui-seg { display: inline-flex; padding: 3px; gap: 2px; background: var(--surface-3); border-radius: var(--radius-md); }
