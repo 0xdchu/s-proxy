@@ -1,0 +1,372 @@
+/* Quick-connect deck: the app's dark signature card. Deck-local tokens are derived from the Radix slate scale. */
+.qc-deck {
+  --qc-bg: var(--slate-12);
+  --qc-raised: color-mix(in srgb, var(--slate-1) 6%, var(--qc-bg));
+  --qc-raised-2: color-mix(in srgb, var(--slate-1) 12%, var(--qc-bg));
+  --qc-line: color-mix(in srgb, var(--slate-1) 15%, var(--qc-bg));
+  --qc-text: var(--slate-2);
+  --qc-muted: var(--slate-8);
+  --qc-accent: color-mix(in srgb, var(--accent) 80%, var(--slate-1));
+  --qc-live: color-mix(in srgb, var(--green-9) 78%, var(--slate-1));
+  --qc-off: color-mix(in srgb, var(--red-9) 78%, var(--slate-1));
+  --qc-state: var(--qc-off);
+
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: var(--space-6) var(--space-4) var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--qc-bg);
+  color: var(--qc-text);
+  box-shadow: var(--shadow-lg);
+  position: relative;
+  overflow: hidden;
+}
+.qc-deck.is-connected {
+  --qc-state: var(--qc-accent);
+}
+.qc-deck :focus-visible {
+  box-shadow: 0 0 0 2px var(--qc-bg), 0 0 0 4px var(--qc-accent);
+}
+
+/* ---- status header ---- */
+.qc-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  position: relative;
+  z-index: 1;
+}
+.qc-status {
+  min-width: 0;
+}
+.qc-status-title {
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  color: var(--qc-state);
+}
+.qc-status-sub {
+  margin-top: 2px;
+  font-size: var(--text-lg);
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--qc-text);
+}
+
+/* Signal rings (CSS only) around the shield core */
+.qc-emitter {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  flex-shrink: 0;
+  margin: 2px var(--space-2) 0 0;
+}
+.qc-core {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: var(--radius-lg);
+  background: var(--qc-state);
+  color: var(--qc-bg);
+  transition: background-color 200ms var(--ease);
+}
+.qc-core svg {
+  width: 22px;
+  height: 22px;
+}
+.is-connected .qc-core {
+  color: var(--slate-1);
+  background: var(--accent);
+}
+.qc-ring {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 1;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: 1.5px solid color-mix(in srgb, var(--qc-state) 55%, transparent);
+  transform: translate(-50%, -50%) scale(1);
+  pointer-events: none;
+  animation: qc-pulse 3.6s cubic-bezier(0.16, 0.68, 0.35, 1) infinite;
+}
+.qc-ring-2 { animation-delay: 0.9s; }
+.qc-ring-3 { animation-delay: 1.8s; }
+.qc-ring-4 { animation-delay: 2.7s; }
+@keyframes qc-pulse {
+  0% { transform: translate(-50%, -50%) scale(0.95); opacity: 0.85; }
+  70% { opacity: 0.2; }
+  100% { transform: translate(-50%, -50%) scale(3.4); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .qc-ring { animation: none; opacity: 0; }
+  .qc-ring-1 { opacity: 0.5; transform: translate(-50%, -50%) scale(1.5); }
+}
+
+/* ---- location / IP ---- */
+.qc-ip {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--qc-line);
+  position: relative;
+  z-index: 1;
+}
+.qc-ip-col {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.qc-ip-right {
+  align-items: flex-end;
+  text-align: right;
+}
+.qc-ip-val {
+  max-width: 160px;
+  font-size: var(--text-md);
+  font-weight: 600;
+  color: var(--slate-1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.qc-ip-lbl {
+  font-size: var(--text-xs);
+  color: var(--qc-muted);
+}
+
+/* ---- list ---- */
+.qc-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: 28px;
+  position: relative;
+  z-index: 1;
+}
+.qc-list-title {
+  min-width: 0;
+  font-size: var(--text-sm);
+  font-weight: 700;
+  color: var(--qc-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.qc-deck .qc-slot-select {
+  flex: 0 1 160px;
+  width: auto;
+  background: var(--qc-raised-2);
+  border-color: var(--qc-line);
+  color: var(--qc-text);
+}
+.qc-deck .qc-slot-select:hover:not(:disabled) {
+  border-color: var(--qc-muted);
+}
+.qc-list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: 0;
+  overflow-y: auto;
+  position: relative;
+  z-index: 1;
+}
+.qc-list::-webkit-scrollbar-thumb {
+  background: var(--qc-line);
+  border-color: transparent;
+}
+.qc-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--qc-raised);
+  box-shadow: inset 0 0 0 1px var(--qc-line);
+  transition: background-color 150ms var(--ease), box-shadow 150ms var(--ease);
+}
+.qc-row:hover {
+  background: var(--qc-raised-2);
+}
+.qc-row.is-synced {
+  background: color-mix(in srgb, var(--accent) 18%, var(--qc-bg));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 60%, var(--qc-bg));
+}
+.qc-row-hint {
+  background: transparent;
+}
+.qc-avatar {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  border-radius: var(--radius-sm);
+  background: var(--qc-raised-2);
+  color: var(--qc-text);
+  font-size: var(--text-xs);
+  font-weight: 700;
+}
+.qc-avatar svg {
+  width: 15px;
+  height: 15px;
+}
+.is-synced .qc-avatar,
+.qc-avatar.is-live {
+  background: color-mix(in srgb, var(--green-9) 24%, var(--qc-bg));
+  color: var(--qc-live);
+}
+.qc-meta {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  text-align: left;
+}
+.qc-name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--slate-1);
+}
+.qc-name-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.qc-tag {
+  flex-shrink: 0;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--qc-raised-2);
+  color: var(--qc-muted);
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.qc-sub {
+  font-size: var(--text-xs);
+  color: var(--qc-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.qc-sub-wrap {
+  white-space: normal;
+}
+.qc-pick {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.qc-actions {
+  display: flex;
+  gap: var(--space-1);
+  flex-shrink: 0;
+}
+
+/* Buttons from the shared kit, recoloured for the dark surface */
+.qc-deck .qc-btn {
+  flex-shrink: 0;
+  background: var(--qc-raised-2);
+  border-color: var(--qc-line);
+  color: var(--qc-text);
+  box-shadow: none;
+}
+.qc-deck .qc-btn:hover:not(:disabled) {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--slate-1);
+}
+.qc-deck .qc-btn.is-on {
+  background: color-mix(in srgb, var(--accent) 24%, var(--qc-bg));
+  border-color: var(--qc-accent);
+  color: var(--slate-1);
+}
+
+/* ---- bottom dock ---- */
+.qc-dock {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border-radius: var(--radius-lg);
+  background: var(--qc-raised);
+  position: relative;
+  z-index: 1;
+}
+.qc-loc {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.qc-deck .qc-loc .ui-chip {
+  flex-shrink: 0;
+  background: var(--qc-raised-2);
+  color: var(--slate-1);
+}
+.qc-loc-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.qc-loc-title {
+  font-size: var(--text-sm);
+  font-weight: 700;
+  color: var(--slate-1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.qc-loc-sub {
+  font-size: var(--text-xs);
+  color: var(--qc-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.qc-deck .qc-change {
+  flex-shrink: 0;
+  color: var(--qc-accent);
+}
+.qc-deck .qc-change:hover:not(:disabled) {
+  background: var(--qc-raised-2);
+  color: var(--slate-1);
+}
+.qc-deck .qc-quick {
+  width: 100%;
+  height: 44px;
+  font-size: var(--text-md);
+}

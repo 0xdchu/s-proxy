@@ -24,7 +24,7 @@ busy.has("slot:toggle:" + id)  // is it in flight?
 `run` applies the returned snapshot and turns a failure into an error toast. Polling for starting/on profiles is global (store.tsx); screens never run timers.
 
 ## Shared selection state
-`useSharedUi()` (src/app/shared-ui.tsx): `catalogTz`, `deckSlotId`, `deckLocationId` (+ setters) for state that two screens read (catalog <-> quick-connect deck). `useNav().goAdvanced(tab)` jumps between screens.
+`useSharedUi()` (src/app/shared-ui.tsx): `catalogTz`, `catalogProvider`, `deckSlotId`, `deckLocationId` (+ setters) for state that two screens read (catalog <-> quick-connect deck). `useNav().goAdvanced(tab)` jumps between screens.
 
 ## Strings
 `const t = useT();` is the shared dictionary (`strings.ts`, read-only for screens). New text goes in the screen's own file:

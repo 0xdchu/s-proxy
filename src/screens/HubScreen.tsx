@@ -1,4 +1,83 @@
-// STUB: replaced by the Hub screen builder. Keep the export name and the default props-less signature.
+import { PlusIcon } from "@radix-ui/react-icons";
+import { useState } from "react";
+import { useHub } from "../app/store";
+import { useLocal, useT } from "../i18n";
+import { Button, EmptyState } from "../ui";
+import "./HubScreen.css";
+import { HUB_L } from "./HubScreen.strings";
+import { AddBridgeModal, AddMultiModal } from "./hub/AddSlotModals";
+import { AdaptersTable } from "./hub/AdaptersTable";
+import { QuickConnectDeck } from "./hub/QuickConnectDeck";
+import { SlotCard } from "./hub/SlotCard";
+import { SummaryCard } from "./hub/SummaryCard";
+import { useHubActions } from "./hub/useHubActions";
+
+/** Advanced > Proxy Hub: system summary, slot cards, adapter diagnostics (+ quick-connect deck on wide windows). */
 export function HubScreen() {
-  return <div>Hub (stub)</div>;
+  const { snapshot, busy } = useHub();
+  const t = useT();
+  const L = useLocal(HUB_L);
+  const actions = useHubActions();
+  const [dialog, setDialog] = useState<"bridge" | "multi" | null>(null);
+  const hasSlots = snapshot.slots.length > 0;
+
+  return (
+    <div className="hub-layout">
+      <div className="hub-main">
+        <SummaryCard actions={actions} />
+
+        <section className="hub-slots" aria-labelledby="hub-slots-title">
+          <div className="hub-slots-head">
+            <h2 id="hub-slots-title" className="hub-section-title">
+              {t.hub.slotsTitle}
+            </h2>
+            <div className="hub-slots-add">
+              <Button variant="primary" size="sm" icon={<PlusIcon />} onClick={() => setDialog("multi")}>
+                {L.addMulti}
+              </Button>
+              <Button size="sm" icon={<PlusIcon />} onClick={() => setDialog("bridge")}>
+                {L.addAdapter}
+              </Button>
+            </div>
+          </div>
+
+          {hasSlots ? (
+            <div className="hub-bulk">
+              <Button size="sm" variant="ghost" loading={busy.has("hub:start-all")} onClick={() => void actions.startAll()}>
+                {L.startAll}
+              </Button>
+              <Button size="sm" variant="ghost" loading={busy.has("hub:stop-all")} onClick={() => void actions.stopAll()}>
+                {L.stopAll}
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => void actions.checkAll()}>
+                {L.checkAll}
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => void actions.copyAllSocks5()}>
+                {L.copyAll}
+              </Button>
+            </div>
+          ) : null}
+
+          {hasSlots ? (
+            <div className="hub-slot-list">
+              {snapshot.slots.map((slot) => (
+                <SlotCard key={slot.id} slot={slot} actions={actions} />
+              ))}
+            </div>
+          ) : (
+            <EmptyState>{t.hub.emptySlots}</EmptyState>
+          )}
+        </section>
+
+        <AdaptersTable />
+      </div>
+
+      <aside className="hub-deck-slot">
+        <QuickConnectDeck />
+      </aside>
+
+      {dialog === "bridge" ? <AddBridgeModal onClose={() => setDialog(null)} onCreate={actions.createSlot} /> : null}
+      {dialog === "multi" ? <AddMultiModal onClose={() => setDialog(null)} onCreate={actions.createSlot} /> : null}
+    </div>
+  );
 }

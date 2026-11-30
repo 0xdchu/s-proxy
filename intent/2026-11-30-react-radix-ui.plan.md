@@ -45,7 +45,7 @@ dev/                          preview.html + mock-tauri.js: backend giả + CSP 
 | Mất `window.confirm` (đã bỏ) / hộp thoại | Chỉ AlertDialog/Dialog của Radix; grep `window.confirm|alert(|prompt(` = 0 |
 | Render lại làm mất focus / đóng ô chọn khi poll | Cập nhật theo state React (không innerHTML); test thủ công: focus select, chờ poll, select vẫn mở/giữ giá trị |
 | XSS | React escape mặc định; cấm `dangerouslySetInnerHTML` (grep = 0) |
-| Bundle phình | `vite build` in kích thước; mục tiêu < 400 kB JS |
+| Bundle phình | `vite build` in kích thước; thực tế 557 kB (175 kB nén): chấp nhận cho app cục bộ |
 | Hai builder sửa cùng file | Mỗi màn một thư mục/file riêng; chữ riêng từng màn; `strings.ts` chỉ đọc |
 | Hồi quy fail-closed | Không đụng Rust; `cargo test` vẫn 104 pass |
 

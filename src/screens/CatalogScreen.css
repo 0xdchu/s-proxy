@@ -1,0 +1,115 @@
+.cat { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+
+.cat-head { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cat-title { font-size: var(--text-xl); font-weight: 700; color: var(--text); }
+.cat-subtitle {
+  font-size: var(--text-sm);
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- filters ---- */
+.cat-filters { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); }
+.cat-filters-top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.cat-search { position: relative; flex: 1 1 220px; min-width: 0; }
+.cat-search-icon {
+  position: absolute;
+  left: var(--space-3);
+  top: 50%;
+  transform: translateY(-50%);
+  width: 16px;
+  height: 16px;
+  color: var(--text-2);
+  pointer-events: none;
+}
+.cat-search .ui-input { padding-left: 36px; }
+.cat-filters-selects {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: var(--space-3);
+}
+.cat-filters-selects > * { min-width: 0; }
+.cat-cluster { min-width: 0; }
+
+/* ---- recommended strip: the only tinted surface ---- */
+.cat-reco { background: var(--accent-soft); border-color: transparent; }
+.cat-reco .ui-card-header { border-bottom: 0; }
+.cat-reco .cat-list { background: var(--surface); margin: 0 var(--space-3) var(--space-3); border-radius: var(--radius-md); }
+
+/* ---- groups ---- */
+.cat-group { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.cat-group-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.cat-group-title {
+  font-size: var(--text-md);
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cat-group-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: var(--text-xs);
+  color: var(--text-2);
+}
+.cat-group-note svg { flex: none; margin-top: 2px; }
+
+/* ---- rows ---- */
+.cat-list { list-style: none; margin: 0; padding: 0; }
+.cat-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  transition: background-color 150ms var(--ease);
+}
+.cat-row + .cat-row { border-top: 1px solid var(--border-subtle); }
+.cat-row:hover { background: var(--surface-2); }
+.cat-row > .ui-chip { flex: none; min-width: 28px; justify-content: center; }
+.cat-row-info { flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.cat-row-title { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.cat-row-name {
+  font-size: var(--text-md);
+  color: var(--text);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cat-row-sep { color: var(--text-2); }
+.cat-row-sub {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  font-size: var(--text-xs);
+  color: var(--text-2);
+  min-width: 0;
+}
+.cat-row-note { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; color: var(--accent-text); white-space: nowrap; }
+.cat-row-conn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 100%; }
+.cat-row-sub .ui-badge { max-width: 100%; overflow: hidden; text-overflow: ellipsis; display: inline-block; line-height: 22px; }
+
+/* load meter: bar + number (never colour alone) */
+.cat-load { flex: none; display: inline-flex; align-items: center; gap: var(--space-2); width: 112px; }
+.cat-load-track { flex: 1; height: 6px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
+.cat-load-fill { display: block; height: 100%; border-radius: 999px; background: var(--ok); transition: width 200ms var(--ease); }
+.cat-load.is-med .cat-load-fill { background: var(--warn); }
+.cat-load.is-high .cat-load-fill { background: var(--danger); }
+.cat-load-num {
+  width: 38px;
+  text-align: right;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+.cat-load.is-med .cat-load-num { color: var(--warn-text); }
+.cat-load.is-high .cat-load-num { color: var(--danger-text); }
+
+.cat-row-actions { flex: none; display: flex; align-items: center; gap: var(--space-2); margin-left: auto; }

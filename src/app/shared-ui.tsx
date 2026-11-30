@@ -1,11 +1,15 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import { detectSystemTimezoneInfo } from "../lib/tz";
+import type { VpnProvider } from "../types";
 
 /** Selection state that more than one screen reads (catalog <-> quick-connect deck). Not backend state. */
 export interface SharedUi {
   /** Timezone group the catalog filters by (defaults to the machine's own). */
   catalogTz: string;
   setCatalogTz: (v: string) => void;
+  /** Provider the catalog is filtered to ("all" = no filter); the Providers screen presets it. */
+  catalogProvider: "all" | VpnProvider;
+  setCatalogProvider: (v: "all" | VpnProvider) => void;
   /** Slot highlighted in the quick-connect deck ("" = none). */
   deckSlotId: string;
   setDeckSlotId: (v: string) => void;
@@ -24,11 +28,12 @@ export function useSharedUi(): SharedUi {
 
 export function SharedUiProvider({ children }: { children: ReactNode }) {
   const [catalogTz, setCatalogTz] = useState(() => detectSystemTimezoneInfo().tzGroup);
+  const [catalogProvider, setCatalogProvider] = useState<"all" | VpnProvider>("all");
   const [deckSlotId, setDeckSlotId] = useState("");
   const [deckLocationId, setDeckLocationId] = useState("");
   const value = useMemo(
-    () => ({ catalogTz, setCatalogTz, deckSlotId, setDeckSlotId, deckLocationId, setDeckLocationId }),
-    [catalogTz, deckSlotId, deckLocationId]
+    () => ({ catalogTz, setCatalogTz, catalogProvider, setCatalogProvider, deckSlotId, setDeckSlotId, deckLocationId, setDeckLocationId }),
+    [catalogTz, catalogProvider, deckSlotId, deckLocationId]
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
