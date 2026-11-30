@@ -1345,7 +1345,13 @@ async function handleFetchGoLoginProfiles(): Promise<void> {
     applySnapshot(res);
   } catch (err) {
     profilesFetch = { status: "error", message: String(err) };
-    render();
+    // The backend recorded the failure in its link state: fetch it so the checklist and
+    // the Bật buttons stop showing a stale "connected".
+    try {
+      applySnapshot(await invoke<HubSnapshot>("get_hub_snapshot"));
+    } catch {
+      render();
+    }
   }
 }
 

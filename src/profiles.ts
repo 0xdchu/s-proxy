@@ -29,6 +29,8 @@ export interface ProfilesCtx {
   goAdvanced(tab: AdvancedTab): void;
 }
 
+const SLOW_EVERY = 7;
+let slowTicks = 0;
 const POLL_MS = 700;
 const KEY_PAGE_URL = "https://my.surfshark.com/vpn/manual-setup/main/wireguard";
 
@@ -63,6 +65,11 @@ function anyPreparing(snap: HubSnapshot): boolean {
   return snap.profiles.some((p) => p.state === "preparing");
 }
 
+/** Preparing needs fast polling; On needs a slow one so a tunnel that died turns the row red. */
+function anyActive(snap: HubSnapshot): boolean {
+  return snap.profiles.some((p) => p.state === "preparing" || p.state === "on");
+}
+
 function stateKey(snap: HubSnapshot): string {
   return JSON.stringify([
     snap.profiles,
@@ -89,7 +96,7 @@ function renderProtection(snap: HubSnapshot, ctx: ProfilesCtx): string {
     text = fmt(activeCount === 1 ? t.pillProtectedOne : t.pillProtectedMany, { n: activeCount });
     kind = "ok";
   } else if (level === "unverified") {
-    text = t.pillUnverified;
+    text = reason === "profile_not_proven" ? t.pillNotProven : t.pillUnverified;
     kind = "warn";
   } else if (level === "unsafe") {
     // Plain language for the owner; the backend's English sentence stays in the tooltip.
@@ -274,11 +281,16 @@ function renderRow(p: ProfileCardView, index: number, snap: HubSnapshot, ctx: Pr
       copy.message
     )}</span></span>`;
     sub = escapeHtml(copy.hint);
-    actions = `${btn("start", t.retry, "btn-primary")}${btn("stop", t.dismiss, "pf-btn-quiet")}`;
+    const retryBlocked = !snap.setup.ready;
+    actions = `${btn("start", t.retry, "btn-primary", retryBlocked, retryBlocked ? t.needSetupTip : "")}${btn(
+      "stop",
+      t.dismiss,
+      "pf-btn-quiet"
+    )}`;
   }
 
   return `
-    <div class="pf-row" role="listitem" data-state="${p.state}">
+    <div class="pf-row" role="listitem" data-state="${p.state}" data-pf-row="${escapeHtml(p.id)}">
       <div class="pf-name">
         <span class="pf-name-text" title="${escapeHtml(p.name)}">${escapeHtml(p.name)}</span>
         <span class="pf-sub" aria-live="polite">${sub}</span>
@@ -346,6 +358,14 @@ async function runProfileCommand(
     ctx.showToast(String(err));
     ctx.render();
   }
+  refocusRow(profileId);
+}
+
+/** A full render drops keyboard focus: put it back on the row's first enabled button. */
+function refocusRow(profileId: string): void {
+  document
+    .querySelector<HTMLElement>(`.pf-row[data-pf-row="${CSS.escape(profileId)}"] button[data-pf-action]:not([disabled])`)
+    ?.focus();
 }
 
 async function changeCountry(ctx: ProfilesCtx, profileId: string, countryCode: string): Promise<void> {
@@ -410,7 +430,7 @@ export function attachProfilesEvents(ctx: ProfilesCtx): void {
     void ctx.refreshProfiles();
   }
 
-  if (anyPreparing(snap)) ensurePolling();
+  if (anyActive(snap)) ensurePolling();
 }
 
 // ---- Polling (quiet: patches only #pf-rows and #pf-protection) ----
@@ -438,6 +458,26 @@ function focusSelector(el: Element | null, rows: HTMLElement): string | null {
   return null;
 }
 
+/** Replace changed rows except the one holding `keep`. False if something had to be skipped. */
+function patchRowsExcept(rows: HTMLElement, html: string, keep: Element): boolean {
+  const tpl = document.createElement("template");
+  tpl.innerHTML = html;
+  const next = Array.from(tpl.content.querySelectorAll<HTMLElement>(".pf-row[data-pf-row]"));
+  const cur = Array.from(rows.querySelectorAll<HTMLElement>(".pf-row[data-pf-row]"));
+  const sameShape = next.length === cur.length && next.every((n, i) => n.dataset.pfRow === cur[i].dataset.pfRow);
+  if (!sameShape) return false;
+  let skipped = false;
+  next.forEach((n, i) => {
+    if (cur[i].outerHTML === n.outerHTML) return;
+    if (cur[i].contains(keep)) {
+      skipped = true;
+      return;
+    }
+    cur[i].replaceWith(n);
+  });
+  return !skipped;
+}
+
 async function tick(): Promise<void> {
   if (tickBusy) return;
   const ctx = currentCtx;
@@ -445,6 +485,12 @@ async function tick(): Promise<void> {
   if (!ctx || !rows) {
     stopProfilesPolling();
     return;
+  }
+  // Only "on" rows left: check every ~5 s instead of every tick.
+  const current = ctx.getSnapshot();
+  if (current && !anyPreparing(current) && !patchDirty) {
+    slowTicks = (slowTicks + 1) % SLOW_EVERY;
+    if (slowTicks !== 0) return;
   }
   tickBusy = true;
   const gen = actionGen;
@@ -461,8 +507,11 @@ async function tick(): Promise<void> {
 
       const active = document.activeElement;
       if (active instanceof HTMLSelectElement && rows.contains(active)) {
-        // An open picker would be closed by a re-render: patch on a later tick.
-        patchDirty = true;
+        // An open picker would be closed by a re-render: patch every OTHER row now and the
+        // focused row on a later tick, so one focused picker does not freeze the whole list.
+        const complete = patchRowsExcept(rows, renderRows(snap, ctx), active);
+        patchDirty = !complete;
+        if (complete) lastKey = key;
       } else {
         const refocus = focusSelector(active, rows);
         rows.innerHTML = renderRows(snap, ctx);
@@ -471,7 +520,7 @@ async function tick(): Promise<void> {
         lastKey = key;
       }
     }
-    if (!anyPreparing(snap) && !patchDirty) stopProfilesPolling();
+    if (!anyActive(snap) && !patchDirty) stopProfilesPolling();
   } catch {
     // transient IPC failure: keep polling, the next tick retries
   } finally {

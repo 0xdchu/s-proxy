@@ -239,6 +239,7 @@ export interface I18nStrings {
     pillProtectedOne: string;
     pillProtectedMany: string;
     pillUnverified: string;
+    pillNotProven: string;
     pillUnsafe: string;
     pillIdle: string;
     setupTitle: string;
@@ -518,6 +519,7 @@ export const DICTIONARY: Record<AppLanguage, I18nStrings> = {
       pillProtectedOne: "Được bảo vệ · {n} profile đang chạy",
       pillProtectedMany: "Được bảo vệ · {n} profile đang chạy",
       pillUnverified: "Chưa xác minh được IP nhà mạng",
+      pillNotProven: "Chưa xác minh được profile dùng kết nối này",
       pillUnsafe: "Không an toàn: {reason}",
       pillIdle: "Chưa bật profile nào",
       setupTitle: "Thiết lập trước khi dùng",
@@ -547,12 +549,12 @@ export const DICTIONARY: Record<AppLanguage, I18nStrings> = {
       start: "Bật",
       stop: "Tắt",
       cancel: "Hủy",
-      dismiss: "Đóng lỗi",
+      dismiss: "Tắt",
       needCountryTip: "Chọn quốc gia trước",
       needSetupTip: "Hoàn tất phần thiết lập phía trên trước",
       progressLabel: "Tiến độ",
       footnote:
-        "Mẹo: trong {name}, đặt WebRTC của profile ở chế độ Replace hoặc Disable. s-proxy chỉ bảo đảm đường proxy, không kiểm soát WebRTC trong trình duyệt.",
+        "Mẹo: trong {name}, đặt WebRTC của profile ở chế độ Replace hoặc Disable. s-proxy chỉ bảo đảm đường proxy, không kiểm soát WebRTC trong trình duyệt. Nếu profile đang mở sẵn trong {name}, bấm Bật sẽ đóng nó rồi mở lại.",
       steps: {
         preflight: "Kiểm tra {name}",
         tunnel: "Dựng kết nối",
@@ -840,6 +842,7 @@ export const DICTIONARY: Record<AppLanguage, I18nStrings> = {
       pillProtectedOne: "Protected · {n} profile running",
       pillProtectedMany: "Protected · {n} profiles running",
       pillUnverified: "Host ISP IP not verified",
+      pillNotProven: "Cannot confirm the profile uses this connection",
       pillUnsafe: "Not safe: {reason}",
       pillIdle: "No profile running",
       setupTitle: "Setup before you start",
@@ -869,12 +872,12 @@ export const DICTIONARY: Record<AppLanguage, I18nStrings> = {
       start: "Turn on",
       stop: "Turn off",
       cancel: "Cancel",
-      dismiss: "Dismiss error",
+      dismiss: "Turn off",
       needCountryTip: "Choose a country first",
       needSetupTip: "Finish the setup above first",
       progressLabel: "Progress",
       footnote:
-        "Tip: in {name}, set the profile's WebRTC to Replace or Disable. s-proxy only secures the proxy path; it does not control WebRTC inside the browser.",
+        "Tip: in {name}, set the profile's WebRTC to Replace or Disable. s-proxy only secures the proxy path; it does not control WebRTC inside the browser. If the profile is already open in {name}, pressing On closes it and reopens it.",
       steps: {
         preflight: "Checking {name}",
         tunnel: "Connecting",
