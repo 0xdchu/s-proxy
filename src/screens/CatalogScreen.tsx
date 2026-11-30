@@ -8,7 +8,7 @@ import { fmt, useLocal, useT } from "../i18n";
 import { calculateGeoDistanceKm, getGeoClusterAndCoords, type GeoClusterMeta } from "../lib/geo";
 import { detectSystemTimezoneInfo, getLocationTimezoneMeta, getTimezoneGroupInfo, ORDERED_TZ_GROUPS } from "../lib/tz";
 import type { SurfsharkLocation, VpnProvider } from "../types";
-import { Badge, Card, CardHeader, EmptyState, Field, Segmented, SelectField, TextInput, Tip, useToast } from "../ui";
+import { Badge, Card, CardHeader, EmptyState, Field, Segmented, SelectField, TextInput, Tip, useConfirm, useToast } from "../ui";
 import { LocationRow } from "./catalog/LocationRow";
 import { CATALOG_STRINGS } from "./CatalogScreen.strings";
 import "./CatalogScreen.css";
@@ -22,6 +22,7 @@ export function CatalogScreen() {
   const t = useT();
   const L = useLocal(CATALOG_STRINGS);
   const toast = useToast();
+  const confirm = useConfirm();
   const { snapshot, lang, busy, run } = useHub();
   const { setAdvanced } = useNav();
   const { catalogTz, setCatalogTz, catalogProvider: providerFilter, setCatalogProvider: setProviderFilter } = useSharedUi();
@@ -231,12 +232,20 @@ export function CatalogScreen() {
   );
 
   const onDelete = useCallback(
-    (loc: SurfsharkLocation) => {
-      void run("catalog:delete:" + loc.id, () => api.deleteCustomServer(loc.provider, loc.id), {
+    async (loc: SurfsharkLocation) => {
+      const yes = await confirm({
+        title: fmt(L.deleteTitle, { name: `${loc.country} - ${loc.location}` }),
+        body: L.deleteBody,
+        confirmLabel: L.deleteConfirm,
+        cancelLabel: L.cancel,
+        danger: true,
+      });
+      if (!yes) return;
+      await run("catalog:delete:" + loc.id, () => api.deleteCustomServer(loc.provider, loc.id), {
         errorPrefix: L.deleteErr,
       });
     },
-    [run, L]
+    [run, L, confirm]
   );
 
   const rowLabels = useMemo(

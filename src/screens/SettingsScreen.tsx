@@ -57,6 +57,15 @@ export function SettingsScreen() {
 
   const patch = (p: Partial<Draft>) => setDraft((d) => ({ ...d, ...p }));
   const setSecret = (p: Partial<Secrets>) => setSecrets((x) => ({ ...x, ...p }));
+  const chooseProvider = (v: BrowserProvider) => {
+    patch({ browserProvider: v });
+    // Drop what was typed for the provider that is no longer selected (its field is hidden).
+    setSecrets((x) => ({
+      ...x,
+      adspowerKey: v === "adspower" ? x.adspowerKey : "",
+      gologinToken: v === "gologin" ? x.gologinToken : "",
+    }));
+  };
 
   const cur: Draft = {
     wgAddress: s.wgAddress,
@@ -71,10 +80,13 @@ export function SettingsScreen() {
   // Empty text falls back to the stored value (same as the old form), so it never counts as a change.
   const changedText = (now: string, stored: string) => now.trim() !== "" && now.trim() !== stored;
   const portNum = parseInt(cur.basePort, 10);
+  // Only the selected provider's secret counts: the other one's field is hidden, so it must not be sent or keep the form dirty.
+  const adspowerKey = cur.browserProvider === "adspower" ? secretOrNull(secrets.adspowerKey) : null;
+  const gologinToken = cur.browserProvider === "gologin" ? secretOrNull(secrets.gologinToken) : null;
   const dirty =
     secretOrNull(secrets.wgKey) !== null ||
-    secretOrNull(secrets.adspowerKey) !== null ||
-    secretOrNull(secrets.gologinToken) !== null ||
+    adspowerKey !== null ||
+    gologinToken !== null ||
     changedText(cur.wgAddress, s.wgAddress) ||
     changedText(cur.wgDns, s.wgDns) ||
     changedText(cur.adspowerApiBase, s.adspowerApiBase) ||
@@ -91,10 +103,10 @@ export function SettingsScreen() {
       wgPrivateKey: secretOrNull(secrets.wgKey),
       wgAddress: cur.wgAddress.trim() || s.wgAddress,
       wgDns: cur.wgDns.trim() || s.wgDns,
-      gologinToken: secretOrNull(secrets.gologinToken),
+      gologinToken,
       browserProvider: cur.browserProvider,
       adspowerApiBase: cur.adspowerApiBase.trim() || s.adspowerApiBase,
-      adspowerApiKey: secretOrNull(secrets.adspowerKey),
+      adspowerApiKey: adspowerKey,
       basePort: Number.isNaN(portNum) ? s.basePort : portNum,
       allowLan: cur.allowLan,
     });
@@ -271,7 +283,7 @@ export function SettingsScreen() {
               <Segmented<BrowserProvider>
                 label={L.providerLabel}
                 value={cur.browserProvider}
-                onChange={(v) => patch({ browserProvider: v })}
+                onChange={chooseProvider}
                 options={[
                   { value: "adspower", label: "AdsPower" },
                   { value: "gologin", label: "GoLogin" },

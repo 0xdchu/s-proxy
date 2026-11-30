@@ -157,6 +157,7 @@ function ProviderPanel({ p }: { p: ProviderView }) {
             dns: p.dns,
             apiToken: pending,
           });
+          setToken(""); // stored: do not keep the secret on screen if the sync below fails
         }
         return api.syncProviderCatalog(p.provider);
       },
