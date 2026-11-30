@@ -1,5 +1,5 @@
 ---
-status: building   # draft -> approved -> planned -> building -> verified -> shipped (PR #n)
+status: shipped (v1.6.0; owner-only checks on real hardware pending)   # draft -> approved -> planned -> building -> verified -> shipped (PR #n)
 ---
 # Giao diện React + Radix Primitives (v1.6.0)
 
