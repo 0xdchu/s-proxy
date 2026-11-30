@@ -2055,3 +2055,70 @@ table.data-table tr:last-child td {
 .deck-quick-connect-btn.is-running:hover {
   background-color: #E04848;
 }
+
+/* Profiles tab: provider switch, connection status, quick steps */
+.provider-switch {
+  display: inline-flex;
+  padding: 3px;
+  gap: 2px;
+  border-radius: 10px;
+  background: var(--card-white);
+  border: 1px solid var(--border-light);
+  margin-bottom: 10px;
+}
+
+.provider-switch-btn {
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-weight: 600;
+  font-size: 13px;
+  padding: 6px 14px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.provider-switch-btn.active {
+  background: var(--teal);
+  color: #fff;
+}
+
+.connect-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.connect-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  flex: none;
+}
+
+.connect-ok { color: var(--success); }
+.connect-ok .connect-dot { background: var(--success); }
+.connect-error { color: var(--danger); }
+.connect-error .connect-dot { background: var(--danger); }
+.connect-loading .connect-dot { background: var(--warning); }
+
+.connect-detail {
+  margin-top: 6px;
+  max-width: 560px;
+  word-break: break-word;
+}
+
+.connect-steps ol {
+  margin: 8px 0 0 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--text-primary);
+  line-height: 1.45;
+}

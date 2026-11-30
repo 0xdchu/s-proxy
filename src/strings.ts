@@ -107,6 +107,19 @@ export interface I18nStrings {
     proxyModeHttp: string;
     noProfiles: string;
     directNoProxy: string;
+    statusIdle: string;
+    statusConnecting: string;
+    statusConnected: string;
+    statusFailed: string;
+    connectBtn: string;
+    retryBtn: string;
+    stepsTitle: string;
+    stepAds1: string;
+    stepGologin1: string;
+    step2: string;
+    step3: string;
+    linkedTo: string;
+    noSlots: string;
   };
   settings: {
     title: string;
@@ -329,6 +342,19 @@ export const DICTIONARY: Record<AppLanguage, I18nStrings> = {
       proxyModeHttp: "HTTP",
       noProfiles: "Chưa có danh sách profile. Bấm 'Tải danh sách Profile' để nạp.",
       directNoProxy: "Không có proxy (Trực tiếp)",
+      statusIdle: "Chưa kết nối. Bấm 'Kết nối' để tải danh sách profile.",
+      statusConnecting: "Đang kết nối {provider}...",
+      statusConnected: "Đã kết nối {provider} — {n} profile",
+      statusFailed: "Chưa kết nối được {provider}",
+      connectBtn: "Kết nối",
+      retryBtn: "Thử lại",
+      stepsTitle: "Cách dùng (3 bước)",
+      stepAds1: "Mở app AdsPower trên máy này, đăng nhập và bật Local API (Cài đặt AdsPower → API).",
+      stepGologin1: "Nhập GoLogin API Token trong tab Cài đặt.",
+      step2: "Bấm 'Kết nối'. Danh sách profile sẽ hiện ngay bên dưới.",
+      step3: "Chọn Slot proxy cho profile rồi bấm 'Gán'. Sau đó mở profile đó trong trình duyệt antidetect.",
+      linkedTo: "Đã gán",
+      noSlots: "Chưa có Slot proxy. Vào tab Proxy Hub để tạo một Slot trước.",
     },
     settings: {
       title: "Cấu hình Hệ thống s-proxy",
@@ -549,6 +575,19 @@ export const DICTIONARY: Record<AppLanguage, I18nStrings> = {
       proxyModeHttp: "HTTP",
       noProfiles: "No profiles loaded. Click 'Fetch Profiles' to retrieve.",
       directNoProxy: "Direct (No Proxy)",
+      statusIdle: "Not connected. Press 'Connect' to load your profiles.",
+      statusConnecting: "Connecting to {provider}...",
+      statusConnected: "Connected to {provider} — {n} profiles",
+      statusFailed: "Could not connect to {provider}",
+      connectBtn: "Connect",
+      retryBtn: "Retry",
+      stepsTitle: "How to use (3 steps)",
+      stepAds1: "Open the AdsPower app on this machine, sign in and turn on the Local API (AdsPower Settings → API).",
+      stepGologin1: "Enter your GoLogin API Token in the Settings tab.",
+      step2: "Press 'Connect'. Your profiles appear right below.",
+      step3: "Pick a proxy Slot for a profile and press 'Assign'. Then open that profile in your antidetect browser.",
+      linkedTo: "Assigned",
+      noSlots: "No proxy Slot yet. Create one in the Proxy Hub tab first.",
     },
     settings: {
       title: "s-proxy Hub Settings",
