@@ -47,6 +47,9 @@ export interface I18nStrings {
     start: string;
     stop: string;
     delete: string;
+    cancel: string;
+    forceSwitch: string;
+    serverLabel: string;
     sync: string;
     selectProfilePrompt: string;
     adapterDiagnostics: string;
@@ -246,6 +249,27 @@ export interface I18nStrings {
     setupAdsOk: string;
     setupAdsChecking: string;
     setupAdsBad: string;
+    setupAdsBadPaid: string;
+    useManual: string;
+    sourceLabel: string;
+    providerManual: string;
+    addProfile: string;
+    addNameLabel: string;
+    addNamePlaceholder: string;
+    addSubmit: string;
+    addCancel: string;
+    remove: string;
+    removeConfirmTitle: string;
+    removeConfirmBody: string;
+    removeCancel: string;
+    removeTip: string;
+    copyProxy: string;
+    copied: string;
+    copyFailed: string;
+    pasteHint: string;
+    emptyManual: string;
+    footnoteManual: string;
+    stepPrepare: string;
     retry: string;
     setupKeyOk: string;
     setupKeyMissing: string;
@@ -327,6 +351,9 @@ export const DICTIONARY: Record<AppLanguage, I18nStrings> = {
       start: "Khởi động",
       stop: "Dừng",
       delete: "Xóa",
+      cancel: "Hủy",
+      forceSwitch: "Vẫn đổi",
+      serverLabel: "Máy chủ",
       sync: "Gán Profile",
       selectProfilePrompt: "-- Chọn Profile --",
       adapterDiagnostics: "Chẩn đoán Card Mạng Hệ thống (Fail-Closed Chống Rò Rỉ)",
@@ -526,6 +553,29 @@ export const DICTIONARY: Record<AppLanguage, I18nStrings> = {
       setupAdsOk: "Đã kết nối {name}",
       setupAdsChecking: "Đang kiểm tra {name}...",
       setupAdsBad: "Chưa kết nối được {name}. Mở app {name}, đăng nhập và bật Local API.",
+      setupAdsBadPaid:
+        "Không kết nối được {name}. Mở app {name}, đăng nhập và bật Local API (chỉ có ở gói trả phí).",
+      useManual: "Dùng chế độ thủ công",
+      sourceLabel: "Nguồn profile",
+      providerManual: "Thủ công",
+      addProfile: "+ Thêm profile",
+      addNameLabel: "Tên profile",
+      addNamePlaceholder: "Tên profile",
+      addSubmit: "Thêm",
+      addCancel: "Hủy",
+      remove: "Xóa",
+      removeConfirmTitle: "Xóa profile {name}?",
+      removeConfirmBody: "Chỉ xóa profile khỏi s-proxy. Profile trong AdsPower không bị xóa. Nhớ đổi proxy của profile đó trong AdsPower, vì cổng này có thể được dùng lại cho profile khác cùng quốc gia.",
+      removeCancel: "Hủy",
+      removeTip: "Xóa profile này (không xóa gì trong AdsPower)",
+      copyProxy: "Chép proxy",
+      copied: "Đã chép",
+      copyFailed: "Không chép được. Hãy bôi đen proxy rồi chép tay.",
+      pasteHint: "Dán vào AdsPower: Proxy → SOCKS5 → 127.0.0.1 → cổng {port}",
+      emptyManual: "Chưa có profile nào. Bấm 'Thêm profile', nhập tên rồi chọn quốc gia.",
+      footnoteManual:
+        "s-proxy không kiểm soát được profile có dùng đúng proxy này hay không. Sau khi dán proxy và mở profile, vào ipinfo.io để kiểm tra IP. WebRTC: đặt Replace hoặc Disable trong AdsPower.",
+      stepPrepare: "Chuẩn bị",
       retry: "Thử lại",
       setupKeyOk: "Đã có key Surfshark",
       setupKeyMissing: "Cần key WireGuard của Surfshark",
@@ -567,7 +617,7 @@ export const DICTIONARY: Record<AppLanguage, I18nStrings> = {
       errors: {
         provider_unreachable: {
           message: "Không kết nối được {name}.",
-          hint: "Mở app {name}, đăng nhập và bật Local API rồi thử lại.",
+          hint: "Mở app {name}, đăng nhập và bật Local API (chỉ có ở gói trả phí) rồi thử lại, hoặc dùng chế độ thủ công.",
         },
         tunnel_failed: {
           message: "Không dựng được kết nối tới máy chủ.",
@@ -650,6 +700,9 @@ export const DICTIONARY: Record<AppLanguage, I18nStrings> = {
       start: "Start",
       stop: "Stop",
       delete: "Delete",
+      cancel: "Cancel",
+      forceSwitch: "Switch anyway",
+      serverLabel: "Server",
       sync: "Assign Profile",
       selectProfilePrompt: "-- Select Profile --",
       adapterDiagnostics: "System Network Adapters (Fail-Closed Diagnostics)",
@@ -849,6 +902,29 @@ export const DICTIONARY: Record<AppLanguage, I18nStrings> = {
       setupAdsOk: "{name} connected",
       setupAdsChecking: "Checking {name}...",
       setupAdsBad: "Can't reach {name}. Open the {name} app, sign in and turn on Local API.",
+      setupAdsBadPaid:
+        "Can't reach {name}. Open the {name} app, sign in and turn on Local API (paid plans only).",
+      useManual: "Use manual mode",
+      sourceLabel: "Profile source",
+      providerManual: "Manual",
+      addProfile: "+ Add profile",
+      addNameLabel: "Profile name",
+      addNamePlaceholder: "Profile name",
+      addSubmit: "Add",
+      addCancel: "Cancel",
+      remove: "Delete",
+      removeConfirmTitle: "Delete profile {name}?",
+      removeConfirmBody: "This only removes the profile from s-proxy. The profile in AdsPower is not deleted. Remember to change that profile's proxy in AdsPower: this port may be reused by another profile of the same country.",
+      removeCancel: "Cancel",
+      removeTip: "Delete this profile (nothing is deleted in AdsPower)",
+      copyProxy: "Copy proxy",
+      copied: "Copied",
+      copyFailed: "Couldn't copy. Select the proxy text and copy it by hand.",
+      pasteHint: "Paste into AdsPower: Proxy → SOCKS5 → 127.0.0.1 → port {port}",
+      emptyManual: "No profiles yet. Press 'Add profile', type a name and choose a country.",
+      footnoteManual:
+        "s-proxy can't tell whether the profile really uses this proxy. After pasting the proxy and opening the profile, check the IP at ipinfo.io. WebRTC: set it to Replace or Disable in AdsPower.",
+      stepPrepare: "Preparing",
       retry: "Try again",
       setupKeyOk: "Surfshark key found",
       setupKeyMissing: "A Surfshark WireGuard key is needed",
@@ -890,7 +966,7 @@ export const DICTIONARY: Record<AppLanguage, I18nStrings> = {
       errors: {
         provider_unreachable: {
           message: "Can't reach {name}.",
-          hint: "Open the {name} app, sign in and turn on Local API, then try again.",
+          hint: "Open the {name} app, sign in and turn on Local API (paid plans only), then try again, or use manual mode.",
         },
         tunnel_failed: {
           message: "Couldn't connect to the server.",

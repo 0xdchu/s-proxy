@@ -194,7 +194,7 @@ pub fn parse_adspower_profiles_page(raw: &str) -> Result<Vec<BrowserProfileSumma
 
 fn unreachable_hint(base: &str, err: &str) -> String {
     format!(
-        "Cannot reach AdsPower Local API at {base}: {err}. Open the AdsPower app and make sure the Local API is enabled."
+        "Cannot reach AdsPower Local API at {base}: {err}. Open the AdsPower app and make sure the Local API is enabled (AdsPower only offers it on paid plans)."
     )
 }
 

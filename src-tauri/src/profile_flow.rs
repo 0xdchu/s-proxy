@@ -416,6 +416,7 @@ impl Default for ProfileRun {
 pub fn run_key(provider: BrowserProvider, profile_id: &str) -> String {
     let p = match provider {
         BrowserProvider::Gologin => "gologin",
+        BrowserProvider::Manual => "manual",
         BrowserProvider::Adspower => "adspower",
     };
     format!("{p}:{profile_id}")

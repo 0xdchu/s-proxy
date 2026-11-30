@@ -590,94 +590,173 @@ body {
   gap: 12px;
 }
 
+/* Slot card: one grid, one 16px padding, 12px between rows, tight inside rows. */
 .slot-card {
   background-color: var(--card-bg);
   border-radius: 14px;
-  padding: 14px 16px;
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
+  padding: 16px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   min-width: 0;
-  transition: background-color 0.15s ease, box-shadow 0.15s ease;
+  transition: box-shadow 0.15s ease;
 }
 
 .slot-card:hover {
   box-shadow: 0 4px 14px rgba(21, 25, 34, 0.05);
 }
 
-.slot-block-left {
+.slot-head {
   display: flex;
-  align-items: flex-start;
-  gap: 12px;
+  align-items: center;
+  gap: 10px;
   min-width: 0;
 }
 
-.slot-left-info {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
+.slot-title {
   flex: 1;
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.slot-head-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.slot-card .badge,
+.slot-tag {
+  white-space: nowrap;
+}
+
+.slot-meta,
+.slot-result {
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.slot-server {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.slot-server-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: -4px;
+}
+
+.slot-card .select-input {
+  width: 100%;
+  min-width: 0;
+  height: 30px;
+  padding: 2px 10px;
+  font-size: 12px;
+  border-radius: 8px;
+}
+
+.slot-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.slot-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  background-color: #EAECEF;
+  color: var(--text-primary);
+}
+
+.slot-tag-safe {
+  background-color: #E0F2FE;
+  color: #0284C7;
+}
+
+.slot-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.slot-link .select-input {
+  flex: 1;
+}
+
+.slot-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.slot-actions-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.slot-actions-end {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+}
+
+.btn-danger-outline {
+  background-color: #FFFFFF;
+  color: var(--danger);
+  border-color: #FCA5A5;
+}
+
+.btn-danger-outline:hover {
+  background-color: var(--danger-bg);
+  border-color: var(--danger);
+}
+
+.btn-text-danger {
+  background-color: transparent;
+  color: var(--danger);
+  border-color: transparent;
+}
+
+.btn-text-danger:hover {
+  background-color: var(--danger-bg);
+}
+
+.slot-card .btn:focus-visible,
+.slot-card .select-input:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
 }
 
 .slot-name {
   font-size: 16px;
   font-weight: 700;
   color: var(--text-primary);
-}
-
-.slot-subtext {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.slot-block-egress {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-
-.egress-top-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.egress-ip-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.traffic-text {
-  font-size: 11px;
-  color: var(--text-secondary);
-}
-
-.slot-block-gologin {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  min-width: 0;
-}
-
-.slot-block-gologin .select-input {
-  flex: 1;
-  min-width: 0;
-}
-
-.slot-block-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  align-items: center;
-  justify-content: space-between;
 }
 
 /* Network Adapters Collapsible Details */
@@ -1585,6 +1664,73 @@ table.data-table tr:last-child td {
   gap: 14px;
 }
 
+/* In-app confirmation (src/dialog.ts) */
+.dlg {
+  border: none;
+  padding: 0;
+  margin: auto;
+  background: transparent;
+  color: var(--text-primary);
+  max-width: min(440px, calc(100vw - 32px));
+  width: 100%;
+  animation: fadeIn 0.15s ease;
+}
+
+.dlg::backdrop {
+  background-color: rgba(21, 25, 34, 0.45);
+}
+
+.dlg-panel {
+  background-color: var(--card-white);
+  border-radius: 16px;
+  box-shadow: 0 12px 32px rgba(21, 25, 34, 0.16);
+  padding: 20px 24px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: calc(100vh - 32px);
+}
+
+.dlg-title {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+}
+
+.dlg-body {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  white-space: pre-line;
+  overflow-y: auto;
+  user-select: text;
+}
+
+.dlg-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.dlg-btn-danger {
+  background-color: var(--danger);
+  color: #FFFFFF;
+  border-color: var(--danger);
+}
+
+.dlg-btn-danger:hover {
+  background-color: #B91C1C;
+  border-color: #B91C1C;
+}
+
+.dlg-btn:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+}
+
 /* Empty State */
 .empty-card {
   background-color: var(--card-bg);
@@ -2152,7 +2298,8 @@ table.data-table tr:last-child td {
 .lang-switch-rail .lang-btn:focus-visible,
 .pf-advtab:focus-visible,
 .pf-root button:focus-visible,
-.pf-root select:focus-visible {
+.pf-root select:focus-visible,
+.pf-root input:focus-visible {
   outline: 2px solid var(--teal);
   outline-offset: 2px;
 }
@@ -2278,9 +2425,62 @@ table.data-table tr:last-child td {
 /* Toolbar + list */
 .pf-toolbar {
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
   margin-bottom: -6px;
 }
+
+/* Source switch: AdsPower | Manual */
+.pf-src-ctl {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  background: var(--sidebar-bg);
+  border-radius: 10px;
+}
+.pf-src {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  padding: 5px 12px;
+  border-radius: 8px;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease-out, color 0.15s ease-out;
+}
+.pf-src:hover:not(:disabled):not(.pf-src-on) {
+  background: #EAECEF;
+  color: var(--text-primary);
+}
+.pf-src.pf-src-on {
+  background: #FFFFFF;
+  color: var(--text-primary);
+  box-shadow: 0 1px 4px rgba(21, 25, 34, 0.08);
+  cursor: default;
+}
+.pf-src:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* Inline add-profile form (manual mode) */
+.pf-add {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 12px 16px;
+}
+.pf-add-name { flex: 2 1 200px; min-width: 0; }
+.pf-add-country { flex: 1 1 180px; min-width: 0; cursor: pointer; }
+.pf-add-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.pf-add-name:hover:not(:disabled),
+.pf-add-country:hover:not(:disabled) { border-color: #C7CCD6; }
+.pf-add-name:disabled,
+.pf-add-country:disabled { opacity: 0.6; cursor: not-allowed; }
+.pf-add-actions .pf-btn-quiet { min-width: 0; }
 
 .pf-list {
   padding: 4px 20px;
@@ -2351,6 +2551,32 @@ table.data-table tr:last-child td {
 }
 .pf-note-warn { background: var(--warning-bg); }
 .pf-note-info { background: var(--teal-soft); }
+
+/* Manual mode: the proxy to paste into the antidetect browser */
+.pf-proxy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+.pf-proxy-uri {
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--border-subtle);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  user-select: all;
+  -webkit-user-select: all;
+  cursor: text;
+  overflow-wrap: anywhere;
+}
+.pf-paste-hint {
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
 
 .pf-chip {
   display: inline-block;
@@ -2439,6 +2665,21 @@ table.data-table tr:last-child td {
       "status status";
   }
   .pf-select { max-width: 320px; }
+}
+
+/* The dark side deck is a convenience, not a requirement: below ~1100px it would squeeze the
+   main column to ~300px (min window is 740px), so it is hidden and the main area gets the width. */
+@media (max-width: 1100px) {
+  .surf-split-workspace.has-right-deck {
+    padding: 0;
+    gap: 0;
+  }
+  .surf-split-workspace.has-right-deck .main-area {
+    padding: 20px 22px;
+  }
+  .surf-right-deck {
+    display: none;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

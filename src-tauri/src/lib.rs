@@ -168,7 +168,7 @@ impl HubCore {
             load_cached_provider_locations(VpnProvider::Mullvad),
         );
         let adapters = detect_windows_adapters();
-        Self {
+        let mut core = Self {
             persisted,
             adapters,
             locations,
@@ -178,7 +178,12 @@ impl HubCore {
             runtimes: HashMap::new(),
             profile_runs: HashMap::new(),
             browser_link: profile_runtime::BrowserLink::default(),
+        };
+        // Manual profiles need no API: they are known as soon as the state is loaded.
+        if core.persisted.settings.browser_provider == browser_profiles::BrowserProvider::Manual {
+            core.browser_profiles = profile_runtime::manual_profiles(&core);
         }
+        core
     }
 
     pub fn provider_locations(&self, provider: VpnProvider) -> Vec<SurfsharkLocation> {
@@ -769,6 +774,9 @@ async fn save_settings(
         // Profiles from the old provider must not be offered to the new one.
         guard.browser_profiles.clear();
         guard.browser_link = profile_runtime::BrowserLink::default();
+        if guard.persisted.settings.browser_provider == browser_profiles::BrowserProvider::Manual {
+            guard.browser_profiles = profile_runtime::manual_profiles(&guard);
+        }
     }
     let (sk, sa, sd) = (
         guard.persisted.settings.wg_private_key.clone(),
@@ -1208,6 +1216,16 @@ async fn delete_slot(
     state: State<'_, SharedHub>,
 ) -> Result<HubSnapshot, String> {
     let mut guard = state.lock().map_err(|_| "State lock poisoned".to_string())?;
+    // A slot whose profile is starting/on is in use: deleting it would leave that profile "on"
+    // with no row and no way to turn it off.
+    if let Some(slot) = guard.persisted.slots.iter().find(|s| s.id == slot_id) {
+        if profile_runtime::slot_has_active_run(&guard, slot) {
+            return Err(format!(
+                "Slot '{}' is used by a running profile: turn that profile off first",
+                slot.name
+            ));
+        }
+    }
     if let Some(mut rt) = guard.runtimes.remove(&slot_id) {
         rt.stop_handles();
     }
@@ -1350,7 +1368,12 @@ fn browser_credentials(settings: &settings::AppSettings) -> BrowserCredentials {
 async fn fetch_browser_profiles(state: State<'_, SharedHub>) -> Result<HubSnapshot, String> {
     let hub = Arc::clone(&state);
     let creds = {
-        let guard = hub.lock().map_err(|_| "State lock poisoned".to_string())?;
+        let mut guard = hub.lock().map_err(|_| "State lock poisoned".to_string())?;
+        if guard.persisted.settings.browser_provider == browser_profiles::BrowserProvider::Manual {
+            // No API: the list is derived from the slots, nothing to fetch.
+            guard.browser_profiles = profile_runtime::manual_profiles(&guard);
+            return Ok(guard.build_snapshot());
+        }
         browser_credentials(&guard.persisted.settings)
     };
     let provider = creds.provider;
@@ -1394,12 +1417,20 @@ async fn assign_slot_to_browser_profile(
     let hub = Arc::clone(&state);
     let (creds, port, profile_name) = {
         let guard = hub.lock().map_err(|_| "State lock poisoned".to_string())?;
+        // Manual profiles ARE their slot: linking one to a second slot would duplicate it.
+        if guard.persisted.settings.browser_provider == browser_profiles::BrowserProvider::Manual {
+            return Err("Manual profiles are managed on the Profile screen".to_string());
+        }
         let slot = guard
             .persisted
             .slots
             .iter()
             .find(|s| s.id == slot_id)
             .ok_or_else(|| format!("Slot '{slot_id}' not found"))?;
+        // Re-linking a slot whose current profile is running would orphan that run.
+        if slot.linked_profile_id != profile_id && profile_runtime::slot_has_active_run(&guard, slot) {
+            return Err("This slot belongs to a running profile: turn it off first".to_string());
+        }
         let prof_name = guard
             .browser_profiles
             .iter()
@@ -1619,6 +1650,8 @@ pub fn run() {
             fetch_browser_profiles,
             assign_slot_to_browser_profile,
             profile_runtime::set_profile_country,
+            profile_runtime::add_manual_profile,
+            profile_runtime::remove_manual_profile,
             profile_runtime::start_profile,
             profile_runtime::stop_profile,
             install_wireproxy

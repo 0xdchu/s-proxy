@@ -64,7 +64,7 @@ export interface SurfsharkLocation {
   ianaTimezone: string;
 }
 
-export type BrowserProvider = "gologin" | "adspower";
+export type BrowserProvider = "gologin" | "adspower" | "manual";
 
 export interface BrowserProfileSummary {
   id: string;
@@ -196,6 +196,9 @@ export interface ProfileCardView {
   /** Upper-case ISO code of the chosen country, "" when none chosen yet. */
   countryCode: string;
   serverLabel: string;
+  /** e.g. "socks5://127.0.0.1:10801"; "" until the profile has a slot. */
+  proxyUri: string;
+  port: number;
   state: RunState;
   step: FlowStep | null;
   /** 1-based; 0 when there is no step. */
