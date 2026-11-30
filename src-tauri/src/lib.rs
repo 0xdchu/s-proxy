@@ -1216,6 +1216,16 @@ async fn delete_slot(
     state: State<'_, SharedHub>,
 ) -> Result<HubSnapshot, String> {
     let mut guard = state.lock().map_err(|_| "State lock poisoned".to_string())?;
+    // A slot whose profile is starting/on is in use: deleting it would leave that profile "on"
+    // with no row and no way to turn it off.
+    if let Some(slot) = guard.persisted.slots.iter().find(|s| s.id == slot_id) {
+        if profile_runtime::slot_has_active_run(&guard, slot) {
+            return Err(format!(
+                "Slot '{}' is used by a running profile: turn that profile off first",
+                slot.name
+            ));
+        }
+    }
     if let Some(mut rt) = guard.runtimes.remove(&slot_id) {
         rt.stop_handles();
     }
@@ -1407,12 +1417,20 @@ async fn assign_slot_to_browser_profile(
     let hub = Arc::clone(&state);
     let (creds, port, profile_name) = {
         let guard = hub.lock().map_err(|_| "State lock poisoned".to_string())?;
+        // Manual profiles ARE their slot: linking one to a second slot would duplicate it.
+        if guard.persisted.settings.browser_provider == browser_profiles::BrowserProvider::Manual {
+            return Err("Manual profiles are managed on the Profile screen".to_string());
+        }
         let slot = guard
             .persisted
             .slots
             .iter()
             .find(|s| s.id == slot_id)
             .ok_or_else(|| format!("Slot '{slot_id}' not found"))?;
+        // Re-linking a slot whose current profile is running would orphan that run.
+        if slot.linked_profile_id != profile_id && profile_runtime::slot_has_active_run(&guard, slot) {
+            return Err("This slot belongs to a running profile: turn it off first".to_string());
+        }
         let prof_name = guard
             .browser_profiles
             .iter()

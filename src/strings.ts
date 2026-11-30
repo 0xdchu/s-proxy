@@ -259,6 +259,9 @@ export interface I18nStrings {
     addSubmit: string;
     addCancel: string;
     remove: string;
+    removeConfirmTitle: string;
+    removeConfirmBody: string;
+    removeCancel: string;
     removeTip: string;
     copyProxy: string;
     copied: string;
@@ -561,6 +564,9 @@ export const DICTIONARY: Record<AppLanguage, I18nStrings> = {
       addSubmit: "Thêm",
       addCancel: "Hủy",
       remove: "Xóa",
+      removeConfirmTitle: "Xóa profile {name}?",
+      removeConfirmBody: "Chỉ xóa profile khỏi s-proxy. Profile trong AdsPower không bị xóa. Nhớ đổi proxy của profile đó trong AdsPower, vì cổng này có thể được dùng lại cho profile khác cùng quốc gia.",
+      removeCancel: "Hủy",
       removeTip: "Xóa profile này (không xóa gì trong AdsPower)",
       copyProxy: "Chép proxy",
       copied: "Đã chép",
@@ -907,6 +913,9 @@ export const DICTIONARY: Record<AppLanguage, I18nStrings> = {
       addSubmit: "Add",
       addCancel: "Cancel",
       remove: "Delete",
+      removeConfirmTitle: "Delete profile {name}?",
+      removeConfirmBody: "This only removes the profile from s-proxy. The profile in AdsPower is not deleted. Remember to change that profile's proxy in AdsPower: this port may be reused by another profile of the same country.",
+      removeCancel: "Cancel",
       removeTip: "Delete this profile (nothing is deleted in AdsPower)",
       copyProxy: "Copy proxy",
       copied: "Copied",

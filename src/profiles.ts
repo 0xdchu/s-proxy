@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { confirmInApp } from "./dialog";
 import type { I18nStrings } from "./strings";
 import type {
   AppLanguage,
@@ -482,6 +483,20 @@ async function runProfileCommand(
   }
 }
 
+async function removeManual(ctx: ProfilesCtx, profileId: string): Promise<void> {
+  const t = ctx.strings.profiles;
+  const snap = ctx.getSnapshot();
+  const name = snap?.profiles.find((p) => p.id === profileId)?.name ?? profileId;
+  const ok = await confirmInApp({
+    title: fmt(t.removeConfirmTitle, { name }),
+    body: t.removeConfirmBody,
+    confirmLabel: t.remove,
+    cancelLabel: t.removeCancel,
+    danger: true,
+  });
+  if (ok) await runProfileCommand(ctx, "remove_manual_profile", profileId);
+}
+
 /** A full render drops keyboard focus: put it back on the row's first enabled button. */
 function refocusRow(profileId: string): void {
   document
@@ -614,7 +629,7 @@ export function attachProfilesEvents(ctx: ProfilesCtx): void {
         void copyProxy(ctx, id);
         break;
       case "remove":
-        void runProfileCommand(ctx, "remove_manual_profile", id);
+        void removeManual(ctx, id);
         break;
       case "add-open":
         if (adding) {

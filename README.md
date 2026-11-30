@@ -31,6 +31,10 @@ Guarantees (fail-closed):
 
 Design: `intent/2026-11-30-profile-first-flow.md` (what/why) and `.plan.md` (user flow, architecture, sequences, proof).
 
+### Manual mode (no antidetect-browser API)
+
+AdsPower's Local API is paid-only. Switch the Profile screen to **Thủ công / Manual**: add a profile (name + country), press **Bật** (tunnel + exit-IP check), then copy `socks5://127.0.0.1:<port>` into the browser profile's proxy settings by hand. s-proxy cannot prove that profile uses it, so the header never says "protected" in this mode; check the IP on `ipinfo.io` after opening the profile. Removing a manual profile only unlinks its slot; its port may be reused by the next profile of the same country, so update the proxy of the removed profile in your browser.
+
 ## Build & Verify Commands
 
 - **Rust Unit Tests**: `cargo test --manifest-path src-tauri/Cargo.toml`

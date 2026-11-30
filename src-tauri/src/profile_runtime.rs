@@ -584,6 +584,15 @@ impl FlowEnv for RealEnv {
 // Manual profiles (no antidetect-browser API): derived from slots
 // ---------------------------------------------------------------------------
 
+/// True when the profile linked to this slot is starting or on (the slot is in use).
+pub fn slot_has_active_run(core: &HubCore, slot: &ProxySlotConfig) -> bool {
+    !slot.linked_profile_id.is_empty()
+        && core
+            .profile_runs
+            .get(&run_key(slot.linked_profile_provider, &slot.linked_profile_id))
+            .is_some_and(|r| matches!(r.state, RunState::Preparing | RunState::On))
+}
+
 /// Manual profiles are the slots linked under the Manual provider.
 pub fn manual_profiles(core: &HubCore) -> Vec<BrowserProfileSummary> {
     core.persisted
@@ -1293,6 +1302,22 @@ mod tests {
         assert!(matches!(v.protection.level, ProtectionLevel::Unverified));
         assert_eq!(v.protection.reason, "profile_not_proven");
         assert!(!v.profiles[0].can_open_auto);
+    }
+
+    #[test]
+    fn a_slot_is_in_use_only_while_its_linked_profile_is_starting_or_on() {
+        let _home = isolated_home();
+        let mut core = manual_core(vec![]);
+        let id = add_manual_profile_core(&mut core, "A", "US").unwrap();
+        let slot = core.persisted.slots[0].clone();
+        assert!(!slot_has_active_run(&core, &slot));
+        let key = run_key(BrowserProvider::Manual, &id);
+        for (state, expect) in [(RunState::Preparing, true), (RunState::On, true), (RunState::Error, false), (RunState::Off, false)] {
+            core.profile_runs.insert(key.clone(), ProfileRun { state, ..ProfileRun::default() });
+            assert_eq!(slot_has_active_run(&core, &slot), expect, "{state:?}");
+        }
+        let unlinked = ProxySlotConfig { linked_profile_id: String::new(), ..slot };
+        assert!(!slot_has_active_run(&core, &unlinked));
     }
 
     #[test]
