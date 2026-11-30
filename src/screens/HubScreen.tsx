@@ -1,4 +1,4 @@
-import { PlusIcon } from "@radix-ui/react-icons";
+import { CopyIcon, PlayIcon, PlusIcon, ReloadIcon, StopIcon } from "@radix-ui/react-icons";
 import { useState, useRef } from "react";
 import { useHub } from "../app/store";
 import { useSharedUi } from "../app/shared-ui";
@@ -58,16 +58,16 @@ export function HubScreen() {
 
           {hasSlots ? (
             <div className="hub-bulk">
-              <Button size="sm" variant="ghost" loading={busy.has("hub:start-all")} onClick={() => void actions.startAll()}>
+              <Button size="sm" variant="secondary" loading={busy.has("hub:start-all")} icon={<PlayIcon />} onClick={() => void actions.startAll()}>
                 {L.startAll}
               </Button>
-              <Button size="sm" variant="ghost" loading={busy.has("hub:stop-all")} onClick={() => void actions.stopAll()}>
+              <Button size="sm" variant="secondary" loading={busy.has("hub:stop-all")} icon={<StopIcon />} onClick={() => void actions.stopAll()}>
                 {L.stopAll}
               </Button>
-              <Button size="sm" variant="ghost" loading={checkingAll} onClick={() => void checkAll()}>
+              <Button size="sm" variant="secondary" loading={checkingAll} icon={<ReloadIcon />} onClick={() => void checkAll()}>
                 {L.checkAll}
               </Button>
-              <Button size="sm" variant="ghost" onClick={() => void actions.copyAllSocks5()}>
+              <Button size="sm" variant="secondary" icon={<CopyIcon />} onClick={() => void actions.copyAllSocks5()}>
                 {L.copyAll}
               </Button>
             </div>

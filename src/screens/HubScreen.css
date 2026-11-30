@@ -28,7 +28,6 @@
 .hub-slots-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-3); }
 .hub-section-title { font-size: var(--text-lg); font-weight: 650; letter-spacing: -0.01em; }
 .hub-slots-add, .hub-bulk { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.hub-bulk { margin-left: calc(var(--space-3) * -1); }
 .hub-slot-list { display: flex; flex-direction: column; gap: var(--space-3); }
 
 /* ---- slot card: one grid, rows in a fixed order */
