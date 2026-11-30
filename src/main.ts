@@ -1,6 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { DICTIONARY, type I18nStrings } from "./strings";
+import {
+  attachProfilesEvents,
+  renderProfilesTab,
+  stopProfilesPolling,
+  type AdvancedTab,
+  type ProfilesCtx,
+} from "./profiles";
 import type {
   AppLanguage,
   CreateSlotPayload,
@@ -161,7 +168,9 @@ function detectSystemTimezoneInfo(): {
 // State
 let snapshot: HubSnapshot | null = null;
 let currentLanguage: AppLanguage = "en";
-let activeTab: "hub" | "status" | "catalog" | "providers" | "gologin" | "settings" = "hub";
+let activeTab: "profiles" | AdvancedTab = "profiles";
+// The "Nâng cao" entry reopens the last technical tab that was shown.
+let lastAdvancedTab: AdvancedTab = "hub";
 
 // Catalog filter state (defaults to host machine's current timezone)
 let catalogSearchQuery = "";
@@ -174,6 +183,15 @@ let modalMultiTzFilter: string = detectSystemTimezoneInfo().tzGroup;
 // GoLogin assignment selection state: profileId -> slotId
 const gologinSlotSelection: Record<string, string> = {};
 const gologinModeSelection: Record<string, "socks5" | "http"> = {};
+
+// Connection state of the active antidetect-browser provider (AdsPower / GoLogin)
+type ProfilesFetchStatus = "idle" | "loading" | "ok" | "error";
+let profilesFetch: { status: ProfilesFetchStatus; message: string } = { status: "idle", message: "" };
+let autoConnectTried = false;
+
+function providerLabel(provider: BrowserProvider): string {
+  return provider === "adspower" ? "AdsPower" : "GoLogin";
+}
 
 // Hub slot GoLogin selection state: slotId -> profileId
 const hubSlotGologinSelection: Record<string, string> = {};
@@ -1006,6 +1024,11 @@ async function fetchSnapshot(): Promise<void> {
   try {
     const res = await invoke<HubSnapshot>("get_hub_snapshot");
     applySnapshot(res);
+    // AdsPower is a local call, so connect on launch: the profiles are just there.
+    if (!autoConnectTried && res.settings.browserProvider === "adspower" && res.browserProfiles.length === 0) {
+      autoConnectTried = true;
+      void handleFetchGoLoginProfiles();
+    }
   } catch (err) {
     showToast(`Failed to load state: ${String(err)}`);
   }
@@ -1017,6 +1040,7 @@ function applySnapshot(newSnapshot: HubSnapshot): void {
     for (const store of [gologinSlotSelection, gologinModeSelection, hubSlotGologinSelection]) {
       for (const key of Object.keys(store)) delete store[key];
     }
+    profilesFetch = { status: "idle", message: "" };
   }
   snapshot = newSnapshot;
   if (newSnapshot.settings.language) {
@@ -1312,15 +1336,52 @@ async function handleCreateSlot(payload: CreateSlotPayload, switchToHub = false)
 }
 
 async function handleFetchGoLoginProfiles(): Promise<void> {
-  showToast(currentLanguage === "vi" ? "Đang tải danh sách profile..." : "Fetching browser profiles...");
+  if (profilesFetch.status === "loading") return;
+  profilesFetch = { status: "loading", message: "" };
+  render();
   try {
     const res = await invoke<HubSnapshot>("fetch_browser_profiles");
+    profilesFetch = { status: "ok", message: "" };
     applySnapshot(res);
-    showToast(
-      currentLanguage === "vi"
-        ? `Đã tải ${res.browserProfiles.length} profiles!`
-        : `Fetched ${res.browserProfiles.length} profiles!`
-    );
+  } catch (err) {
+    profilesFetch = { status: "error", message: String(err) };
+    // The backend recorded the failure in its link state: fetch it so the checklist and
+    // the Bật buttons stop showing a stale "connected".
+    try {
+      applySnapshot(await invoke<HubSnapshot>("get_hub_snapshot"));
+    } catch {
+      render();
+    }
+  }
+}
+
+async function handleSwitchBrowserProvider(provider: BrowserProvider): Promise<void> {
+  if (!snapshot || snapshot.settings.browserProvider === provider) return;
+  const s = snapshot.settings;
+  const payload: SettingsUpdatePayload = {
+    wgPrivateKey: null,
+    wgAddress: s.wgAddress,
+    wgDns: s.wgDns,
+    gologinToken: null,
+    browserProvider: provider,
+    adspowerApiBase: s.adspowerApiBase,
+    adspowerApiKey: null,
+    basePort: s.basePort,
+    allowLan: s.allowLan,
+    language: s.language,
+    wireproxyPath: s.wireproxyPath,
+    killSwitchEnabled: s.killSwitchEnabled,
+    dnsLeakProtection: s.dnsLeakProtection,
+    ipv6LeakBlock: s.ipv6LeakBlock,
+    ispIpGuard: s.ispIpGuard,
+    autoVerifyIp: s.autoVerifyIp,
+  };
+  try {
+    const res = await invoke<HubSnapshot>("save_settings", { payload });
+    applySnapshot(res);
+    if (provider === "adspower" || res.settings.hasGologinToken) {
+      void handleFetchGoLoginProfiles();
+    }
   } catch (err) {
     showToast(`Error: ${String(err)}`);
   }
@@ -1477,43 +1538,19 @@ function renderSidebarRail(): string {
       </div>
 
       <nav class="sidebar-nav">
-        <button type="button" class="nav-btn tab-btn ${activeTab === "hub" ? "active" : ""}" data-tab="hub" title="${escapeHtml(strings.tabs.proxyHub)}">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+        <button type="button" class="nav-btn nav-btn-labeled tab-btn ${activeTab === "profiles" ? "active" : ""}" data-tab="profiles" ${activeTab === "profiles" ? 'aria-current="page"' : ""}>
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+            <circle cx="12" cy="7" r="4"/>
           </svg>
+          <span class="nav-label">${escapeHtml(strings.tabs.profiles)}</span>
         </button>
-        <button type="button" class="nav-btn tab-btn ${activeTab === "status" ? "active" : ""}" data-tab="status" title="${escapeHtml(strings.tabs.statusTab)}">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
-          </svg>
-        </button>
-        <button type="button" class="nav-btn tab-btn ${activeTab === "catalog" ? "active" : ""}" data-tab="catalog" title="${escapeHtml(strings.tabs.surfsharkCatalog)}">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="10"/>
-            <line x1="2" y1="12" x2="22" y2="12"/>
-            <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
-          </svg>
-        </button>
-        <button type="button" class="nav-btn tab-btn ${activeTab === "providers" ? "active" : ""}" data-tab="providers" title="${escapeHtml(strings.tabs.providersTab)}">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <polygon points="12 2 2 7 12 12 22 7 12 2"/>
-            <polyline points="2 17 12 22 22 17"/>
-            <polyline points="2 12 12 17 22 12"/>
-          </svg>
-        </button>
-        <button type="button" class="nav-btn tab-btn ${activeTab === "gologin" ? "active" : ""}" data-tab="gologin" title="${escapeHtml(strings.tabs.gologinSync)}">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="2" y="3" width="20" height="14" rx="2" ry="2"/>
-            <line x1="2" y1="9" x2="22" y2="9"/>
-            <line x1="6" y1="6" x2="6.01" y2="6"/>
-            <line x1="10" y1="6" x2="10.01" y2="6"/>
-          </svg>
-        </button>
-        <button type="button" class="nav-btn tab-btn ${activeTab === "settings" ? "active" : ""}" data-tab="settings" title="${escapeHtml(strings.tabs.settings)}">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <button type="button" class="nav-btn nav-btn-labeled tab-btn ${activeTab !== "profiles" ? "active" : ""}" data-tab="advanced" ${activeTab !== "profiles" ? 'aria-current="page"' : ""}>
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="3"/>
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>
           </svg>
+          <span class="nav-label">${escapeHtml(strings.tabs.advanced)}</span>
         </button>
       </nav>
 
@@ -1744,13 +1781,32 @@ function renderHubTab(snap: HubSnapshot): string {
                 </div>
 
                 <div class="slot-block-gologin">
-                  <select class="select-input select-hub-profile" data-slot-id="${escapeHtml(slot.id)}">
-                    <option value="">${escapeHtml(strings.hub.selectProfilePrompt)}</option>
-                    ${profileOptions}
-                  </select>
-                  <button type="button" class="btn btn-secondary btn-sm btn-hub-sync" data-slot-id="${escapeHtml(slot.id)}">
-                    ${escapeHtml(strings.hub.sync)}
-                  </button>
+                  ${
+                    snap.browserProfiles.length === 0
+                      ? `<button type="button" class="btn btn-secondary btn-sm btn-hub-connect-provider" ${
+                          profilesFetch.status === "loading" ? "disabled" : ""
+                        }>
+                          ${escapeHtml(
+                            profilesFetch.status === "loading"
+                              ? strings.gologin.statusConnecting.replace("{provider}", providerLabel(snap.settings.browserProvider))
+                              : `${strings.gologin.connectBtn} ${providerLabel(snap.settings.browserProvider)}`
+                          )}
+                        </button>
+                        ${
+                          profilesFetch.status === "error"
+                            ? `<span class="subtext connect-error">${escapeHtml(
+                                strings.gologin.statusFailed.replace("{provider}", providerLabel(snap.settings.browserProvider))
+                              )}</span>`
+                            : ""
+                        }`
+                      : `<select class="select-input select-hub-profile" data-slot-id="${escapeHtml(slot.id)}">
+                          <option value="">${escapeHtml(strings.hub.selectProfilePrompt)}</option>
+                          ${profileOptions}
+                        </select>
+                        <button type="button" class="btn btn-secondary btn-sm btn-hub-sync" data-slot-id="${escapeHtml(slot.id)}">
+                          ${escapeHtml(strings.hub.sync)}
+                        </button>`
+                  }
                 </div>
 
                 <div class="slot-block-actions">
@@ -2981,20 +3037,26 @@ function renderProvidersTab(snap: HubSnapshot): string {
 // 4. View 3: GoLogin Sync Tab
 function renderGoLoginTab(snap: HubSnapshot): string {
   const strings = getStrings();
+  const provider = snap.settings.browserProvider;
+  const label = providerLabel(provider);
 
   const profileCards =
     snap.browserProfiles.length === 0
-      ? `<div class="empty-card" style="grid-column: 1 / -1;">${escapeHtml(strings.gologin.noProfiles)}</div>`
+      ? ""
       : snap.browserProfiles
           .map((prof: BrowserProfileSummary) => {
+            const linkedSlot = snap.slots.find((s) => s.linkedProfileId === prof.id);
             const hasProxy = prof.proxyHost && prof.proxyPort > 0;
-            const currentProxyDisplay = hasProxy
-              ? `<span class="mono bold">${escapeHtml(prof.proxyMode)}://${escapeHtml(prof.proxyHost)}:${prof.proxyPort}</span>`
-              : prof.proxyMode === "unknown"
-                ? `<span class="subtext">${escapeHtml(strings.settings.unknownProxy)}</span>`
-                : `<span class="subtext">${escapeHtml(strings.gologin.directNoProxy)}</span>`;
+            const currentProxyDisplay = linkedSlot
+              ? `<span class="mono bold">${escapeHtml(strings.gologin.linkedTo)}: ${escapeHtml(linkedSlot.name)} (127.0.0.1:${linkedSlot.port})</span>`
+              : hasProxy
+                ? `<span class="mono bold">${escapeHtml(prof.proxyMode)}://${escapeHtml(prof.proxyHost)}:${prof.proxyPort}</span>`
+                : prof.proxyMode === "unknown"
+                  ? `<span class="subtext">${escapeHtml(strings.settings.unknownProxy)}</span>`
+                  : `<span class="subtext">${escapeHtml(strings.gologin.directNoProxy)}</span>`;
 
-            const currentSlotVal = gologinSlotSelection[prof.id] || "";
+            // Pre-select a slot so the common case is a single click on "Assign".
+            const currentSlotVal = gologinSlotSelection[prof.id] || linkedSlot?.id || snap.slots[0]?.id || "";
             const currentModeVal = gologinModeSelection[prof.id] || "socks5";
 
             const rowSlotOptions = snap.slots
@@ -3013,7 +3075,7 @@ function renderGoLoginTab(snap: HubSnapshot): string {
                     <div class="profile-name">${escapeHtml(prof.name)}</div>
                     <div class="subtext mono">${escapeHtml(prof.id)}</div>
                   </div>
-                  <span class="badge badge-os">${escapeHtml(prof.os)}</span>
+                  ${prof.os ? `<span class="badge badge-os">${escapeHtml(prof.os)}</span>` : ""}
                 </div>
                 <div class="profile-proxy-status">
                   <span class="subtext-label">${escapeHtml(strings.gologin.colCurrentProxy)}:</span>
@@ -3037,16 +3099,66 @@ function renderGoLoginTab(snap: HubSnapshot): string {
           })
           .join("");
 
+  let statusClass = "connect-idle";
+  let statusText = strings.gologin.statusIdle;
+  let statusDetail = "";
+  if (profilesFetch.status === "loading") {
+    statusClass = "connect-loading";
+    statusText = strings.gologin.statusConnecting.replace("{provider}", label);
+  } else if (profilesFetch.status === "ok" || (profilesFetch.status === "idle" && snap.browserProfiles.length > 0)) {
+    statusClass = "connect-ok";
+    statusText = strings.gologin.statusConnected
+      .replace("{provider}", label)
+      .replace("{n}", String(snap.browserProfiles.length));
+  } else if (profilesFetch.status === "error") {
+    statusClass = "connect-error";
+    statusText = strings.gologin.statusFailed.replace("{provider}", label);
+    statusDetail = profilesFetch.message;
+  }
+  const isConnected = statusClass === "connect-ok";
+  const isLoading = statusClass === "connect-loading";
+
+  const providerButtons = (["adspower", "gologin"] as BrowserProvider[])
+    .map(
+      (p) =>
+        `<button type="button" class="provider-switch-btn ${p === provider ? "active" : ""}" data-provider="${p}">${providerLabel(p)}</button>`
+    )
+    .join("");
+
+  const emptyHint =
+    snap.browserProfiles.length === 0 && !isLoading
+      ? `<div class="connect-steps surf-card">
+          <h3 class="card-section-title">${escapeHtml(strings.gologin.stepsTitle)}</h3>
+          <ol>
+            <li>${escapeHtml(provider === "adspower" ? strings.gologin.stepAds1 : strings.gologin.stepGologin1)}</li>
+            <li>${escapeHtml(strings.gologin.step2)}</li>
+            <li>${escapeHtml(strings.gologin.step3)}</li>
+          </ol>
+        </div>`
+      : "";
+  const noSlotsHint =
+    snap.slots.length === 0 && snap.browserProfiles.length > 0
+      ? `<div class="empty-card">${escapeHtml(strings.gologin.noSlots)}</div>`
+      : "";
+
   return `
     <div class="surf-card gologin-top-card">
       <div class="gologin-top-left">
-        <h2 class="section-title" style="margin-bottom: 4px;">${escapeHtml(strings.gologin.title)}</h2>
-        <span class="subtext">${escapeHtml(strings.gologin.fetchHint)}</span>
+        <h2 class="section-title" style="margin-bottom: 8px;">${escapeHtml(strings.gologin.title)}</h2>
+        <div class="provider-switch" role="group">${providerButtons}</div>
+        <div class="connect-status ${statusClass}">
+          <span class="connect-dot"></span>
+          <span>${escapeHtml(statusText)}</span>
+        </div>
+        ${statusDetail ? `<div class="subtext connect-detail">${escapeHtml(statusDetail)}</div>` : ""}
       </div>
-      <button type="button" class="btn btn-primary" id="btn-fetch-gologin-profiles">
-        ${escapeHtml(strings.gologin.fetchProfiles)}
+      <button type="button" class="btn btn-primary" id="btn-fetch-gologin-profiles" ${isLoading ? "disabled" : ""}>
+        ${escapeHtml(isConnected || profilesFetch.status === "error" ? strings.gologin.retryBtn : strings.gologin.connectBtn)}
       </button>
     </div>
+
+    ${emptyHint}
+    ${noSlotsHint}
 
     <div class="gologin-cards-grid">
       ${profileCards}
@@ -3324,11 +3436,16 @@ function renderSurfsharkRightDeck(snap: HubSnapshot): string {
             (prof.proxyHost === "127.0.0.1" && prof.proxyPort === s.port)
         );
         const targetSlot = linkedSlot || activeSlot;
-        const isSyncedToActive =
-          Boolean(targetSlot && prof.proxyHost === "127.0.0.1" && prof.proxyPort === targetSlot.port);
+        const isSyncedToActive = Boolean(
+          targetSlot &&
+            ((prof.proxyHost === "127.0.0.1" && prof.proxyPort === targetSlot.port) ||
+              targetSlot.linkedProfileId === prof.id)
+        );
         const proxyStatusText =
           prof.proxyHost && prof.proxyPort > 0
             ? `${prof.proxyMode.toUpperCase()}://${prof.proxyHost}:${prof.proxyPort}`
+            : linkedSlot
+              ? `SOCKS5://127.0.0.1:${linkedSlot.port}`
             : isVi
               ? "Chưa gắn Proxy"
               : "No Proxy Linked";
@@ -3338,7 +3455,7 @@ function renderSurfsharkRightDeck(snap: HubSnapshot): string {
             <div class="deck-box-left">
               <div class="deck-box-avatar">${isSyncedToActive ? "🟢" : "👤"}</div>
               <div class="deck-box-meta">
-                <div class="deck-box-name">${escapeHtml(prof.name)} <span class="deck-os-tag">${escapeHtml(prof.os)}</span></div>
+                <div class="deck-box-name">${escapeHtml(prof.name)}${prof.os ? ` <span class="deck-os-tag">${escapeHtml(prof.os)}</span>` : ""}</div>
                 <div class="deck-box-sub mono">${escapeHtml(proxyStatusText)}</div>
               </div>
             </div>
@@ -3419,8 +3536,24 @@ function renderSurfsharkRightDeck(snap: HubSnapshot): string {
           <div class="deck-box-left">
             <div class="deck-box-avatar">🌐</div>
             <div class="deck-box-meta">
-              <div class="deck-box-name">${isVi ? "Đồng bộ GoLogin Profiles" : "Sync GoLogin Profiles"}</div>
-              <div class="deck-box-sub">${isVi ? "Tải danh sách profile vào các ô này" : "Load browser profiles into these slots"}</div>
+              <div class="deck-box-name">${
+                isVi
+                  ? `Profile ${providerLabel(snap.settings.browserProvider)}`
+                  : `${providerLabel(snap.settings.browserProvider)} Profiles`
+              }</div>
+              <div class="deck-box-sub">${
+                profilesFetch.status === "error"
+                  ? isVi
+                    ? `Mở ${providerLabel(snap.settings.browserProvider)} rồi bấm Tải`
+                    : `Open ${providerLabel(snap.settings.browserProvider)}, then Fetch`
+                  : profilesFetch.status === "loading"
+                    ? isVi
+                      ? "Đang kết nối..."
+                      : "Connecting..."
+                    : isVi
+                      ? "Bấm Tải Profile để gắn proxy vào profile"
+                      : "Press Fetch to attach a proxy to a profile"
+              }</div>
             </div>
           </div>
           <button type="button" class="deck-box-btn" id="btn-deck-fetch-gologin">
@@ -3526,8 +3659,8 @@ function renderSurfsharkRightDeck(snap: HubSnapshot): string {
         <span>${
           snap.browserProfiles.length > 0
             ? isVi
-              ? `GoLogin Profiles (${snap.browserProfiles.length})`
-              : `GoLogin Profiles (${snap.browserProfiles.length})`
+              ? `${providerLabel(snap.settings.browserProvider)} Profiles (${snap.browserProfiles.length})`
+              : `${providerLabel(snap.settings.browserProvider)} Profiles (${snap.browserProfiles.length})`
             : isVi
               ? `Các Khay Kết Nối Nhanh (${snap.slots.length || 3})`
               : `Quick Connect Profiles (${snap.slots.length || 3})`
@@ -3590,7 +3723,14 @@ function render(): void {
   }
 
   let panelContent = "";
+  if (activeTab !== "profiles") {
+    lastAdvancedTab = activeTab;
+    stopProfilesPolling();
+  }
   switch (activeTab) {
+    case "profiles":
+      panelContent = renderProfilesTab(snapshot, makeProfilesCtx());
+      break;
     case "hub":
       panelContent = renderHubTab(snapshot);
       break;
@@ -3612,6 +3752,9 @@ function render(): void {
   }
 
   const showRightDeck = activeTab === "hub";
+  if (activeTab !== "profiles") {
+    panelContent = renderAdvancedTabs() + panelContent;
+  }
 
   app.innerHTML = `
     <div class="app-shell">
@@ -3628,6 +3771,54 @@ function render(): void {
   `;
 
   attachEventListeners();
+  if (activeTab === "profiles") {
+    attachProfilesEvents(makeProfilesCtx());
+  }
+}
+
+// Horizontal strip with the technical screens, shown above them under "Nâng cao".
+function renderAdvancedTabs(): string {
+  const strings = getStrings();
+  const tabs: Array<[AdvancedTab, string]> = [
+    ["hub", strings.tabs.proxyHub],
+    ["status", strings.tabs.statusTab],
+    ["catalog", strings.tabs.surfsharkCatalog],
+    ["providers", strings.tabs.providersTab],
+    ["gologin", strings.tabs.gologinSync],
+    ["settings", strings.tabs.settings],
+  ];
+  return `<nav class="pf-advtabs" aria-label="${escapeHtml(strings.tabs.advanced)}">${tabs
+    .map(
+      ([id, label]) =>
+        `<button type="button" class="pf-advtab tab-btn" data-tab="${id}" ${
+          activeTab === id ? 'aria-current="page"' : ""
+        }>${escapeHtml(label)}</button>`
+    )
+    .join("")}</nav>`;
+}
+
+function makeProfilesCtx(): ProfilesCtx {
+  return {
+    getSnapshot: () => snapshot,
+    applySnapshot,
+    setSnapshot: (snap) => {
+      snapshot = snap;
+    },
+    render,
+    showToast,
+    lang: currentLanguage,
+    strings: getStrings(),
+    openUrl: (url) => {
+      void openUrl(url);
+    },
+    refreshProfiles: handleFetchGoLoginProfiles,
+    isRefreshing: () => profilesFetch.status === "loading",
+    installWireproxy: handleInstallWireproxy,
+    goAdvanced: (tab) => {
+      activeTab = tab;
+      render();
+    },
+  };
 }
 
 function attachEventListeners(): void {
@@ -3644,10 +3835,20 @@ function attachEventListeners(): void {
   // Tab switching in sidebar rail
   document.querySelectorAll<HTMLButtonElement>(".tab-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
-      const tab = btn.getAttribute("data-tab") as typeof activeTab;
+      const raw = btn.getAttribute("data-tab");
+      const tab = (raw === "advanced" ? lastAdvancedTab : raw) as typeof activeTab | null;
       if (tab) {
         activeTab = tab;
         render();
+        if (
+          tab === "gologin" &&
+          snapshot &&
+          profilesFetch.status === "idle" &&
+          snapshot.browserProfiles.length === 0 &&
+          (snapshot.settings.browserProvider === "adspower" || snapshot.settings.hasGologinToken)
+        ) {
+          void handleFetchGoLoginProfiles();
+        }
       }
     });
   });
@@ -4113,6 +4314,21 @@ function attachEventListeners(): void {
     });
   }
 
+  // Hub slot row: connect to the antidetect browser when no profiles are loaded yet
+  document.querySelectorAll<HTMLButtonElement>(".btn-hub-connect-provider").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      void handleFetchGoLoginProfiles();
+    });
+  });
+
+  // Provider switch (AdsPower / GoLogin) on the profiles tab
+  document.querySelectorAll<HTMLButtonElement>(".provider-switch-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const p = btn.getAttribute("data-provider") as BrowserProvider | null;
+      if (p) void handleSwitchBrowserProvider(p);
+    });
+  });
+
   // GoLogin select inputs
   document.querySelectorAll<HTMLSelectElement>(".select-gologin-slot").forEach((sel) => {
     sel.addEventListener("change", () => {
@@ -4137,8 +4353,11 @@ function attachEventListeners(): void {
     btn.addEventListener("click", () => {
       const pid = btn.getAttribute("data-profile-id");
       if (pid) {
-        const slotId = gologinSlotSelection[pid] || "";
-        const mode = gologinModeSelection[pid] || "socks5";
+        const card = btn.closest(".gologin-profile-card");
+        const slotSel = card?.querySelector<HTMLSelectElement>(".select-gologin-slot");
+        const modeSel = card?.querySelector<HTMLSelectElement>(".select-gologin-mode");
+        const slotId = slotSel?.value || gologinSlotSelection[pid] || "";
+        const mode = ((modeSel?.value as "socks5" | "http" | undefined) || gologinModeSelection[pid]) ?? "socks5";
         void handleAssignSlotToGoLogin(slotId, pid, mode);
       }
     });

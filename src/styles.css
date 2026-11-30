@@ -51,9 +51,9 @@ body {
 
 /* 1. Left Vertical Sidebar Rail */
 .sidebar-rail {
-  width: 64px;
-  min-width: 64px;
-  max-width: 64px;
+  width: 76px;
+  min-width: 76px;
+  max-width: 76px;
   background-color: var(--sidebar-bg);
   padding: 16px 8px;
   display: flex;
@@ -2054,4 +2054,394 @@ table.data-table tr:last-child td {
 
 .deck-quick-connect-btn.is-running:hover {
   background-color: #E04848;
+}
+
+/* Profiles tab: provider switch, connection status, quick steps */
+.provider-switch {
+  display: inline-flex;
+  padding: 3px;
+  gap: 2px;
+  border-radius: 10px;
+  background: var(--card-white);
+  border: 1px solid var(--border-light);
+  margin-bottom: 10px;
+}
+
+.provider-switch-btn {
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-weight: 600;
+  font-size: 13px;
+  padding: 6px 14px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.provider-switch-btn.active {
+  background: var(--teal);
+  color: #fff;
+}
+
+.connect-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.connect-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  flex: none;
+}
+
+.connect-ok { color: var(--success); }
+.connect-ok .connect-dot { background: var(--success); }
+.connect-error { color: var(--danger); }
+.connect-error .connect-dot { background: var(--danger); }
+.connect-loading .connect-dot { background: var(--warning); }
+
+.connect-detail {
+  margin-top: 6px;
+  max-width: 560px;
+  word-break: break-word;
+}
+
+.connect-steps ol {
+  margin: 8px 0 0 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--text-primary);
+  line-height: 1.45;
+}
+
+
+/* ============================================================
+   Profile screen (profiles.ts) and "Nâng cao" tab strip
+   ============================================================ */
+
+/* Labeled rail entries */
+.nav-btn-labeled {
+  width: 100%;
+  height: auto;
+  min-height: 56px;
+  padding: 8px 2px 6px;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.nav-label {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.1;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nav-btn:focus-visible,
+.lang-switch-rail .lang-btn:focus-visible,
+.pf-advtab:focus-visible,
+.pf-root button:focus-visible,
+.pf-root select:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+}
+
+/* Horizontal strip with the technical screens */
+.pf-advtabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 3px;
+  background: var(--sidebar-bg);
+  border-radius: 12px;
+  align-self: flex-start;
+}
+
+.pf-advtab {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  padding: 7px 12px;
+  border-radius: 9px;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease-out, color 0.15s ease-out;
+}
+
+.pf-advtab:hover {
+  background: #EAECEF;
+  color: var(--text-primary);
+}
+
+.pf-advtab[aria-current="page"] {
+  background: #FFFFFF;
+  color: var(--text-primary);
+  box-shadow: 0 1px 4px rgba(21, 25, 34, 0.08);
+}
+
+/* Screen */
+.pf-root {
+  width: 100%;
+  max-width: 980px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.pf-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.pf-title {
+  margin-bottom: 0;
+}
+
+/* State dots and protection pill */
+.pf-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--text-muted);
+  transition: background-color 0.2s ease-out;
+}
+.pf-dot-ok { background: var(--success); }
+.pf-dot-bad { background: var(--danger); }
+.pf-dot-warn { background: var(--warning); }
+.pf-dot-busy { background: var(--teal); }
+
+.pf-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+  background: var(--border-subtle);
+  max-width: 100%;
+  transition: background-color 0.2s ease-out;
+}
+.pf-pill-protected { background: var(--success-bg); }
+.pf-pill-unverified { background: var(--warning-bg); }
+.pf-pill-unsafe { background: var(--danger-bg); }
+
+/* Setup checklist */
+.pf-checks {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+}
+
+.pf-check {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border-light);
+}
+.pf-check:first-child { border-top: none; }
+
+.pf-check-text {
+  flex: 1 1 260px;
+  min-width: 0;
+  color: var(--text-primary);
+}
+
+.pf-check-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Toolbar + list */
+.pf-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: -6px;
+}
+
+.pf-list {
+  padding: 4px 20px;
+}
+.pf-list:empty { display: none; }
+
+.pf-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(170px, 0.9fr) minmax(0, 1.3fr) auto;
+  grid-template-areas: "name picker status actions";
+  align-items: center;
+  gap: 8px 16px;
+  padding: 14px 0;
+  border-top: 1px solid var(--border-light);
+}
+.pf-row:first-child { border-top: none; }
+
+.pf-name { grid-area: name; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pf-picker { grid-area: picker; min-width: 0; position: relative; }
+.pf-status { grid-area: status; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.pf-actions { grid-area: actions; display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
+.pf-status:empty { display: none; }
+
+.pf-name-text {
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pf-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  min-height: 18px;
+}
+
+.pf-select {
+  width: 100%;
+  max-width: 280px;
+  cursor: pointer;
+}
+.pf-select:hover:not(:disabled) { border-color: #C7CCD6; }
+.pf-select:disabled { opacity: 0.6; cursor: not-allowed; background-color: var(--sidebar-bg); }
+
+.pf-status-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.pf-num { font-variant-numeric: tabular-nums; }
+
+.pf-note {
+  display: inline-block;
+  align-self: flex-start;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.pf-note-warn { background: var(--warning-bg); }
+.pf-note-info { background: var(--teal-soft); }
+
+.pf-chip {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: var(--border-subtle);
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+/* Progress: one segment per step, accent only for the filled ones */
+.pf-progress {
+  display: flex;
+  gap: 3px;
+  width: 100%;
+  max-width: 200px;
+}
+.pf-seg {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border-light);
+  transition: background-color 0.2s ease-out;
+}
+.pf-seg-on { background: var(--teal); }
+
+/* Buttons */
+.pf-btn { min-width: 84px; }
+
+.pf-btn-quiet {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-secondary);
+}
+.pf-btn-quiet:hover:not(:disabled) {
+  background: #EAECEF;
+  color: var(--text-primary);
+}
+.pf-actions .pf-btn-quiet { min-width: 0; }
+
+.pf-loading::before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  animation: pf-spin 0.7s linear infinite;
+}
+@keyframes pf-spin { to { transform: rotate(360deg); } }
+
+.pf-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px 0;
+  color: var(--text-primary);
+}
+
+.pf-footnote {
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+  max-width: 70ch;
+}
+
+.pf-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* Narrow window (min 740x520): picker and status drop under the name */
+@media (max-width: 900px) {
+  .pf-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "name actions"
+      "picker picker"
+      "status status";
+  }
+  .pf-select { max-width: 320px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pf-loading::before { animation: none; }
+  .pf-dot, .pf-pill, .pf-seg, .pf-advtab { transition: none; }
 }

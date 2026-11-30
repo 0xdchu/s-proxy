@@ -1,4 +1,4 @@
-import type { AppLanguage } from "./types";
+import type { AppLanguage, FlowStep, FlowErrorKind } from "./types";
 
 export interface I18nStrings {
   tabs: {
@@ -8,6 +8,8 @@ export interface I18nStrings {
     providersTab: string;
     gologinSync: string;
     settings: string;
+    profiles: string;
+    advanced: string;
   };
   header: {
     brandSubtitle: string;
@@ -107,6 +109,19 @@ export interface I18nStrings {
     proxyModeHttp: string;
     noProfiles: string;
     directNoProxy: string;
+    statusIdle: string;
+    statusConnecting: string;
+    statusConnected: string;
+    statusFailed: string;
+    connectBtn: string;
+    retryBtn: string;
+    stepsTitle: string;
+    stepAds1: string;
+    stepGologin1: string;
+    step2: string;
+    step3: string;
+    linkedTo: string;
+    noSlots: string;
   };
   settings: {
     title: string;
@@ -219,6 +234,49 @@ export interface I18nStrings {
     syncedToast: string;
     importedToast: string;
   };
+  profiles: {
+    title: string;
+    pillProtectedOne: string;
+    pillProtectedMany: string;
+    pillUnverified: string;
+    pillNotProven: string;
+    pillUnsafe: string;
+    pillIdle: string;
+    setupTitle: string;
+    setupAdsOk: string;
+    setupAdsChecking: string;
+    setupAdsBad: string;
+    retry: string;
+    setupKeyOk: string;
+    setupKeyMissing: string;
+    openKeyPage: string;
+    importConf: string;
+    setupWpOk: string;
+    setupWpMissing: string;
+    installWp: string;
+    refresh: string;
+    refreshing: string;
+    emptyList: string;
+    countryLabel: string;
+    countryPlaceholder: string;
+    countryLockedTip: string;
+    stateOff: string;
+    stepLine: string;
+    closing: string;
+    stateOn: string;
+    ispUnknown: string;
+    openManually: string;
+    start: string;
+    stop: string;
+    cancel: string;
+    dismiss: string;
+    needCountryTip: string;
+    needSetupTip: string;
+    progressLabel: string;
+    footnote: string;
+    steps: Record<FlowStep, string>;
+    errors: Record<Exclude<FlowErrorKind, "cancelled">, { message: string; hint: string }>;
+  };
 }
 
 export const DICTIONARY: Record<AppLanguage, I18nStrings> = {
@@ -228,8 +286,10 @@ export const DICTIONARY: Record<AppLanguage, I18nStrings> = {
       statusTab: "Trạng thái & Bảo mật",
       surfsharkCatalog: "Máy chủ VPN",
       providersTab: "Nhà cung cấp VPN",
-      gologinSync: "Đồng bộ Profile",
+      gologinSync: "Gán thủ công",
       settings: "Cài đặt",
+      profiles: "Profile",
+      advanced: "Nâng cao",
     },
     header: {
       brandSubtitle: "Cổng Proxy Lai Surfshark & GoLogin",
@@ -329,6 +389,19 @@ export const DICTIONARY: Record<AppLanguage, I18nStrings> = {
       proxyModeHttp: "HTTP",
       noProfiles: "Chưa có danh sách profile. Bấm 'Tải danh sách Profile' để nạp.",
       directNoProxy: "Không có proxy (Trực tiếp)",
+      statusIdle: "Chưa kết nối. Bấm 'Kết nối' để tải danh sách profile.",
+      statusConnecting: "Đang kết nối {provider}...",
+      statusConnected: "Đã kết nối {provider} — {n} profile",
+      statusFailed: "Chưa kết nối được {provider}",
+      connectBtn: "Kết nối",
+      retryBtn: "Thử lại",
+      stepsTitle: "Cách dùng (3 bước)",
+      stepAds1: "Mở app AdsPower trên máy này, đăng nhập và bật Local API (Cài đặt AdsPower → API).",
+      stepGologin1: "Nhập GoLogin API Token trong tab Cài đặt.",
+      step2: "Bấm 'Kết nối'. Danh sách profile sẽ hiện ngay bên dưới.",
+      step3: "Chọn Slot proxy cho profile rồi bấm 'Gán'. Sau đó mở profile đó trong trình duyệt antidetect.",
+      linkedTo: "Đã gán",
+      noSlots: "Chưa có Slot proxy. Vào tab Proxy Hub để tạo một Slot trước.",
     },
     settings: {
       title: "Cấu hình Hệ thống s-proxy",
@@ -441,6 +514,94 @@ export const DICTIONARY: Record<AppLanguage, I18nStrings> = {
       syncedToast: "Đã đồng bộ danh sách máy chủ & khóa thành công!",
       importedToast: "Đã nhập cấu hình .conf thành công!",
     },
+    profiles: {
+      title: "Profile",
+      pillProtectedOne: "Được bảo vệ · {n} profile đang chạy",
+      pillProtectedMany: "Được bảo vệ · {n} profile đang chạy",
+      pillUnverified: "Chưa xác minh được IP nhà mạng",
+      pillNotProven: "Chưa xác minh được profile dùng kết nối này",
+      pillUnsafe: "Không an toàn: {reason}",
+      pillIdle: "Chưa bật profile nào",
+      setupTitle: "Thiết lập trước khi dùng",
+      setupAdsOk: "Đã kết nối {name}",
+      setupAdsChecking: "Đang kiểm tra {name}...",
+      setupAdsBad: "Chưa kết nối được {name}. Mở app {name}, đăng nhập và bật Local API.",
+      retry: "Thử lại",
+      setupKeyOk: "Đã có key Surfshark",
+      setupKeyMissing: "Cần key WireGuard của Surfshark",
+      openKeyPage: "Mở trang lấy key",
+      importConf: "Nhập file .conf",
+      setupWpOk: "Đã cài wireproxy",
+      setupWpMissing: "Chưa cài wireproxy",
+      installWp: "Cài wireproxy",
+      refresh: "Làm mới",
+      refreshing: "Đang làm mới...",
+      emptyList: "{name} chưa có profile nào. Tạo profile trong {name} rồi bấm Làm mới.",
+      countryLabel: "Quốc gia cho profile {name}",
+      countryPlaceholder: "Chọn quốc gia...",
+      countryLockedTip: "Tắt profile để đổi quốc gia",
+      stateOff: "Tắt",
+      stepLine: "Bước {i}/{n} · {step}",
+      closing: "Đang tắt...",
+      stateOn: "Đang bật",
+      ispUnknown: "chưa xác minh được IP nhà mạng",
+      openManually: "Hãy mở profile trong trình duyệt antidetect",
+      start: "Bật",
+      stop: "Tắt",
+      cancel: "Hủy",
+      dismiss: "Tắt",
+      needCountryTip: "Chọn quốc gia trước",
+      needSetupTip: "Hoàn tất phần thiết lập phía trên trước",
+      progressLabel: "Tiến độ",
+      footnote:
+        "Mẹo: trong {name}, đặt WebRTC của profile ở chế độ Replace hoặc Disable. s-proxy chỉ bảo đảm đường proxy, không kiểm soát WebRTC trong trình duyệt. Nếu profile đang mở sẵn trong {name}, bấm Bật sẽ đóng nó rồi mở lại.",
+      steps: {
+        preflight: "Kiểm tra {name}",
+        tunnel: "Dựng kết nối",
+        verify_ip: "Kiểm tra IP",
+        assign_proxy: "Gán proxy",
+        open_profile: "Mở profile",
+        close_profile: "Đóng profile",
+        stop_tunnel: "Tắt kết nối",
+      },
+      errors: {
+        provider_unreachable: {
+          message: "Không kết nối được {name}.",
+          hint: "Mở app {name}, đăng nhập và bật Local API rồi thử lại.",
+        },
+        tunnel_failed: {
+          message: "Không dựng được kết nối tới máy chủ.",
+          hint: "Kiểm tra mạng, hoặc thử quốc gia khác.",
+        },
+        ip_leak: {
+          message: "IP ra mạng trùng IP nhà mạng.",
+          hint: "Profile chưa được mở. Thử lại hoặc chọn quốc gia khác.",
+        },
+        ip_unverifiable: {
+          message: "Không đọc được IP ra mạng.",
+          hint: "Kiểm tra mạng rồi thử lại. Profile chưa được mở.",
+        },
+        assign_failed: {
+          message: "{name} không nhận proxy.",
+          hint: "Kiểm tra Local API / API key của {name} rồi thử lại.",
+        },
+        open_failed: {
+          message: "{name} không mở được profile.",
+          hint: "Thử lại. Nếu vẫn lỗi, mở {name} để kiểm tra.",
+        },
+        proxy_not_used: {
+          message: "Profile đã mở nhưng không đi qua kết nối này.",
+          hint: "Trong {name}, bỏ proxy đã lưu riêng của profile rồi thử lại. Profile đã được đóng.",
+        },
+        close_failed: {
+          message: "Không đóng được profile.",
+          hint: "Hãy đóng profile trong {name}. Kết nối đã được tắt.",
+        },
+        no_country: { message: "Chưa chọn quốc gia.", hint: "Chọn quốc gia rồi bấm Bật." },
+        busy: { message: "Profile đang chạy.", hint: "" },
+        internal: { message: "Lỗi nội bộ.", hint: "Thử lại." },
+      },
+    },
   },
   en: {
     tabs: {
@@ -448,8 +609,10 @@ export const DICTIONARY: Record<AppLanguage, I18nStrings> = {
       statusTab: "Status & Security",
       surfsharkCatalog: "VPN Locations",
       providersTab: "VPN Providers",
-      gologinSync: "Profile Sync",
+      gologinSync: "Manual assign",
       settings: "Settings",
+      profiles: "Profile",
+      advanced: "Advanced",
     },
     header: {
       brandSubtitle: "Surfshark & GoLogin Hybrid Proxy Hub",
@@ -549,6 +712,19 @@ export const DICTIONARY: Record<AppLanguage, I18nStrings> = {
       proxyModeHttp: "HTTP",
       noProfiles: "No profiles loaded. Click 'Fetch Profiles' to retrieve.",
       directNoProxy: "Direct (No Proxy)",
+      statusIdle: "Not connected. Press 'Connect' to load your profiles.",
+      statusConnecting: "Connecting to {provider}...",
+      statusConnected: "Connected to {provider} — {n} profiles",
+      statusFailed: "Could not connect to {provider}",
+      connectBtn: "Connect",
+      retryBtn: "Retry",
+      stepsTitle: "How to use (3 steps)",
+      stepAds1: "Open the AdsPower app on this machine, sign in and turn on the Local API (AdsPower Settings → API).",
+      stepGologin1: "Enter your GoLogin API Token in the Settings tab.",
+      step2: "Press 'Connect'. Your profiles appear right below.",
+      step3: "Pick a proxy Slot for a profile and press 'Assign'. Then open that profile in your antidetect browser.",
+      linkedTo: "Assigned",
+      noSlots: "No proxy Slot yet. Create one in the Proxy Hub tab first.",
     },
     settings: {
       title: "s-proxy Hub Settings",
@@ -660,6 +836,94 @@ export const DICTIONARY: Record<AppLanguage, I18nStrings> = {
       savedToast: "Provider configuration saved!",
       syncedToast: "Provider catalog & credentials synchronized!",
       importedToast: "Imported WireGuard .conf file(s) successfully!",
+    },
+    profiles: {
+      title: "Profile",
+      pillProtectedOne: "Protected · {n} profile running",
+      pillProtectedMany: "Protected · {n} profiles running",
+      pillUnverified: "Host ISP IP not verified",
+      pillNotProven: "Cannot confirm the profile uses this connection",
+      pillUnsafe: "Not safe: {reason}",
+      pillIdle: "No profile running",
+      setupTitle: "Setup before you start",
+      setupAdsOk: "{name} connected",
+      setupAdsChecking: "Checking {name}...",
+      setupAdsBad: "Can't reach {name}. Open the {name} app, sign in and turn on Local API.",
+      retry: "Try again",
+      setupKeyOk: "Surfshark key found",
+      setupKeyMissing: "A Surfshark WireGuard key is needed",
+      openKeyPage: "Open key page",
+      importConf: "Import .conf file",
+      setupWpOk: "wireproxy installed",
+      setupWpMissing: "wireproxy is not installed",
+      installWp: "Install wireproxy",
+      refresh: "Refresh",
+      refreshing: "Refreshing...",
+      emptyList: "{name} has no profiles yet. Create a profile in {name}, then press Refresh.",
+      countryLabel: "Country for profile {name}",
+      countryPlaceholder: "Choose a country...",
+      countryLockedTip: "Turn the profile off to change country",
+      stateOff: "Off",
+      stepLine: "Step {i}/{n} · {step}",
+      closing: "Turning off...",
+      stateOn: "On",
+      ispUnknown: "host ISP IP not verified",
+      openManually: "Open the profile in your antidetect browser",
+      start: "Turn on",
+      stop: "Turn off",
+      cancel: "Cancel",
+      dismiss: "Turn off",
+      needCountryTip: "Choose a country first",
+      needSetupTip: "Finish the setup above first",
+      progressLabel: "Progress",
+      footnote:
+        "Tip: in {name}, set the profile's WebRTC to Replace or Disable. s-proxy only secures the proxy path; it does not control WebRTC inside the browser. If the profile is already open in {name}, pressing On closes it and reopens it.",
+      steps: {
+        preflight: "Checking {name}",
+        tunnel: "Connecting",
+        verify_ip: "Checking IP",
+        assign_proxy: "Assigning proxy",
+        open_profile: "Opening profile",
+        close_profile: "Closing profile",
+        stop_tunnel: "Turning off connection",
+      },
+      errors: {
+        provider_unreachable: {
+          message: "Can't reach {name}.",
+          hint: "Open the {name} app, sign in and turn on Local API, then try again.",
+        },
+        tunnel_failed: {
+          message: "Couldn't connect to the server.",
+          hint: "Check your network, or try another country.",
+        },
+        ip_leak: {
+          message: "The exit IP matches your ISP's IP.",
+          hint: "The profile was not opened. Try again or pick another country.",
+        },
+        ip_unverifiable: {
+          message: "Couldn't read the exit IP.",
+          hint: "Check your network and try again. The profile was not opened.",
+        },
+        assign_failed: {
+          message: "{name} didn't accept the proxy.",
+          hint: "Check {name}'s Local API / API key and try again.",
+        },
+        open_failed: {
+          message: "{name} couldn't open the profile.",
+          hint: "Try again. If it keeps failing, open {name} to check.",
+        },
+        proxy_not_used: {
+          message: "The profile opened but is not using this connection.",
+          hint: "In {name}, remove the profile's own saved proxy and try again. The profile was closed.",
+        },
+        close_failed: {
+          message: "Couldn't close the profile.",
+          hint: "Close the profile in {name}. The connection has been turned off.",
+        },
+        no_country: { message: "No country chosen.", hint: "Choose a country, then press Turn on." },
+        busy: { message: "The profile is already running.", hint: "" },
+        internal: { message: "Internal error.", hint: "Try again." },
+      },
     },
   },
 };

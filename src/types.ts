@@ -146,6 +146,94 @@ export interface ProxySlotView {
   autoStart: boolean;
 }
 
+// ---- Profile-first flow (mirrors src-tauri/src/profile_flow.rs + profile_runtime.rs) ----
+
+export type RunState = "off" | "preparing" | "on" | "error";
+export type FlowStep =
+  | "preflight"
+  | "tunnel"
+  | "verify_ip"
+  | "assign_proxy"
+  | "open_profile"
+  | "close_profile"
+  | "stop_tunnel";
+export type FlowErrorKind =
+  | "no_country"
+  | "provider_unreachable"
+  | "tunnel_failed"
+  | "ip_leak"
+  | "ip_unverifiable"
+  | "assign_failed"
+  | "open_failed"
+  | "close_failed"
+  | "busy"
+  | "cancelled"
+  | "proxy_not_used"
+  | "internal";
+export type LinkState = "idle" | "ok" | "error";
+export type ProtectionLevel = "protected" | "unverified" | "unsafe" | "idle";
+
+export interface FlowError {
+  step: FlowStep;
+  kind: FlowErrorKind;
+  /** Technical detail in English; show only as a tooltip. */
+  detail: string;
+}
+
+export interface EgressInfo {
+  exitIp: string;
+  country: string;
+  city: string;
+  latencyMs: number;
+  /** false when the host ISP IP could not be measured. */
+  ispKnown: boolean;
+}
+
+export interface ProfileCardView {
+  provider: BrowserProvider;
+  id: string;
+  name: string;
+  /** Upper-case ISO code of the chosen country, "" when none chosen yet. */
+  countryCode: string;
+  serverLabel: string;
+  state: RunState;
+  step: FlowStep | null;
+  /** 1-based; 0 when there is no step. */
+  stepIndex: number;
+  stepTotal: number;
+  exit: EgressInfo | null;
+  error: FlowError | null;
+  canOpenAuto: boolean;
+  opened: boolean;
+}
+
+export interface CountryOption {
+  code: string;
+  name: string;
+  serverCount: number;
+  bestLoad: number;
+}
+
+export interface BrowserLinkView {
+  provider: BrowserProvider;
+  state: LinkState;
+  message: string;
+}
+
+export interface SetupStatus {
+  browser: BrowserLinkView;
+  wgKey: boolean;
+  wireproxy: boolean;
+  ready: boolean;
+}
+
+export interface ProtectionView {
+  level: ProtectionLevel;
+  /** "isp_ip_unknown" for unverified; a technical sentence for unsafe. */
+  reason: string;
+  activeCount: number;
+}
+
 export interface HubSnapshot {
   hostIspIp: string | null;
   surfsharkAdapter: DetectedAdapter | null;
@@ -156,6 +244,10 @@ export interface HubSnapshot {
   providers: ProviderView[];
   browserProfiles: BrowserProfileSummary[];
   settings: SettingsView;
+  profiles: ProfileCardView[];
+  countries: CountryOption[];
+  setup: SetupStatus;
+  protection: ProtectionView;
 }
 
 export interface CreateSlotPayload {

@@ -1,24 +1,58 @@
 //! AdsPower Local API client (`http://127.0.0.1:50325`).
 //!
-//! Only two operations are needed by the hub: list profiles and rebind a
-//! profile's proxy to a local s-proxy slot. Everything goes through the
-//! AdsPower desktop app on the same machine, so no secret leaves the host.
+//! Operations used by the hub: list profiles, rebind a profile's proxy to a
+//! local s-proxy slot, and open/close/check a profile's browser. Everything goes
+//! through the AdsPower desktop app on the same machine, so no secret leaves
+//! the host.
 //!
-//! Docs: https://localapi-doc-en.adspower.com/ (`/api/v1/user/list`,
-//! `/api/v1/user/update`). Rate limit is conservative (1 request/second).
+//! Docs: https://localapi-doc-en.adspower.com/ (`/status`, `/api/v1/user/list`,
+//! `/api/v1/user/update`, `/api/v1/browser/{start,stop,active}`). Rate limit is
+//! conservative: every call in this file goes through one process-wide gate
+//! that keeps at least 1.1 s between two AdsPower requests.
 
 use crate::browser_profiles::BrowserProfileSummary;
 use crate::gologin::run_curl_with_config;
-use std::time::Duration;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 pub const DEFAULT_ADSPOWER_API_BASE: &str = "http://127.0.0.1:50325";
 const PAGE_SIZE: usize = 100;
 const MAX_PAGES: usize = 50;
 const REQUEST_GAP: Duration = Duration::from_millis(1100);
 
+/// Keeps a minimum gap between consecutive calls, across threads.
+struct RateGate {
+    min_gap: Duration,
+    last_call: Mutex<Option<Instant>>,
+}
+
+impl RateGate {
+    const fn new(min_gap: Duration) -> Self {
+        Self { min_gap, last_call: Mutex::new(None) }
+    }
+
+    /// Blocks until `min_gap` has passed since the previous call, then records this one.
+    /// The lock is held while sleeping, so concurrent callers are serialized (not strictly FIFO).
+    /// The gap is measured between request starts, which is what AdsPower's limit counts.
+    fn wait_for_turn(&self) {
+        let mut last = self.last_call.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(prev) = *last {
+            let elapsed = prev.elapsed();
+            if elapsed < self.min_gap {
+                std::thread::sleep(self.min_gap - elapsed);
+            }
+        }
+        *last = Some(Instant::now());
+    }
+}
+
+/// Shared by EVERY AdsPower network call in this file.
+static ADSPOWER_GATE: RateGate = RateGate::new(REQUEST_GAP);
+
 /// The API key is sent in a header, so the base URL must stay on this machine.
-/// DNS names (incl. `local.adspower.net`) are rejected on purpose: a hijacked
-/// lookup would otherwise forward the key to a remote host.
+/// Only `127.0.0.1` and `localhost` are accepted; any other name (incl.
+/// `local.adspower.net`) is rejected on purpose: a hijacked lookup would
+/// otherwise forward the key to a remote host.
 pub fn validate_api_base(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim().trim_end_matches('/');
     if trimmed.is_empty() {
@@ -164,31 +198,80 @@ fn unreachable_hint(base: &str, err: &str) -> String {
     )
 }
 
+/// Waits for the shared rate gate, then runs one curl config against the Local API.
+fn gated_curl(base: &str, cfg: &str) -> Result<String, String> {
+    ADSPOWER_GATE.wait_for_turn();
+    run_curl_with_config(cfg, &["--fail-with-body"]).map_err(|e| unreachable_hint(base, &e))
+}
+
+fn auth_header_line(key: &str) -> String {
+    if key.is_empty() {
+        String::new()
+    } else {
+        format!("header = \"Authorization: Bearer {key}\"\n")
+    }
+}
+
+fn get_config(url: &str, key: &str) -> String {
+    format!(
+        "url = \"{url}\"\n\
+         noproxy = \"*\"\n\
+         {auth}\
+         header = \"User-Agent: s-proxy\"\n",
+        auth = auth_header_line(key)
+    )
+}
+
+fn build_status_url(base: &str) -> String {
+    format!("{base}/status")
+}
+
+fn build_browser_active_url(base: &str, profile_id: &str) -> Result<String, String> {
+    let id = validate_profile_id(profile_id)?;
+    Ok(format!("{base}/api/v1/browser/active?user_id={id}"))
+}
+
+fn build_browser_start_url(base: &str, profile_id: &str) -> Result<String, String> {
+    let id = validate_profile_id(profile_id)?;
+    Ok(format!("{base}/api/v1/browser/start?user_id={id}"))
+}
+
+fn build_browser_stop_url(base: &str, profile_id: &str) -> Result<String, String> {
+    let id = validate_profile_id(profile_id)?;
+    Ok(format!("{base}/api/v1/browser/stop?user_id={id}"))
+}
+
+/// `{"code":0,"data":{"status":"Active"|"Inactive"},"msg":"success"}` -> `true` only for `Active`.
+pub fn parse_browser_active(raw: &str) -> Result<bool, String> {
+    let root = api_result_ok(raw)?;
+    let status = root
+        .get("data")
+        .and_then(|d| d.get("status"))
+        .and_then(|s| s.as_str())
+        .ok_or_else(|| "Unexpected AdsPower browser status response shape".to_string())?;
+    // "Closed" must be certain (flow invariant: the profile is closed before its proxy is
+    // changed), so anything but the two documented values is an error, not "closed".
+    match status {
+        "Active" => Ok(true),
+        "Inactive" => Ok(false),
+        other => Err(format!("Unexpected AdsPower browser status: {other:?}")),
+    }
+}
+
 pub fn fetch_adspower_profiles_blocking(
     api_base: &str,
     api_key: &str,
 ) -> Result<Vec<BrowserProfileSummary>, String> {
     let base = validate_api_base(api_base)?;
     let key = validate_api_key(api_key)?;
-    let auth = if key.is_empty() {
-        String::new()
-    } else {
-        format!("header = \"Authorization: Bearer {key}\"\n")
-    };
 
     let mut all = Vec::new();
     for page in 1..=MAX_PAGES {
-        if page > 1 {
-            std::thread::sleep(REQUEST_GAP);
-        }
-        let cfg = format!(
-            "url = \"{base}/api/v1/user/list?page={page}&page_size={PAGE_SIZE}\"\n\
-             noproxy = \"*\"\n\
-             {auth}\
-             header = \"User-Agent: s-proxy\"\n"
+        let cfg = get_config(
+            &format!("{base}/api/v1/user/list?page={page}&page_size={PAGE_SIZE}"),
+            key,
         );
-        let raw = run_curl_with_config(&cfg, &["--fail-with-body"])
-            .map_err(|e| unreachable_hint(&base, &e))?;
+        let raw = gated_curl(&base, &cfg)?;
         let batch = parse_adspower_profiles_page(&raw)?;
         let batch_len = batch.len();
         all.extend(batch);
@@ -211,11 +294,7 @@ pub fn update_adspower_profile_proxy_blocking(
     let key = validate_api_key(api_key)?;
     let payload = build_adspower_proxy_update_payload(profile_id, mode, host, port)?;
     let escaped = payload.replace('\\', "\\\\").replace('"', "\\\"");
-    let auth = if key.is_empty() {
-        String::new()
-    } else {
-        format!("header = \"Authorization: Bearer {key}\"\n")
-    };
+    let auth = auth_header_line(key);
     let cfg = format!(
         "url = \"{base}/api/v1/user/update\"\n\
          request = \"POST\"\n\
@@ -225,8 +304,58 @@ pub fn update_adspower_profile_proxy_blocking(
          header = \"User-Agent: s-proxy\"\n\
          data = \"{escaped}\"\n"
     );
-    let raw = run_curl_with_config(&cfg, &["--fail-with-body"])
+    let raw = gated_curl(&base, &cfg)?;
+    api_result_ok(&raw).map(|_| ())
+}
+
+/// `GET /status`: the Local API is up (and the key, if any, is accepted).
+pub fn adspower_status_blocking(api_base: &str, api_key: &str) -> Result<(), String> {
+    let base = validate_api_base(api_base)?;
+    let key = validate_api_key(api_key)?;
+    let cfg = get_config(&build_status_url(&base), key);
+    let raw = gated_curl(&base, &cfg)?;
+    api_result_ok(&raw).map(|_| ())
+}
+
+/// `GET /api/v1/browser/active`: is the profile's browser currently running?
+pub fn adspower_browser_active_blocking(
+    api_base: &str,
+    api_key: &str,
+    profile_id: &str,
+) -> Result<bool, String> {
+    let base = validate_api_base(api_base)?;
+    let key = validate_api_key(api_key)?;
+    let url = build_browser_active_url(&base, profile_id)?;
+    let raw = gated_curl(&base, &get_config(&url, key))?;
+    parse_browser_active(&raw)
+}
+
+/// `GET /api/v1/browser/start`: opens the profile's browser, no extra flags.
+pub fn open_adspower_browser_blocking(
+    api_base: &str,
+    api_key: &str,
+    profile_id: &str,
+) -> Result<(), String> {
+    let base = validate_api_base(api_base)?;
+    let key = validate_api_key(api_key)?;
+    let url = build_browser_start_url(&base, profile_id)?;
+    // Launching a browser is slower than a plain API call: allow 45 s (later --max-time wins).
+    ADSPOWER_GATE.wait_for_turn();
+    let raw = run_curl_with_config(&get_config(&url, key), &["--fail-with-body", "--max-time", "45"])
         .map_err(|e| unreachable_hint(&base, &e))?;
+    api_result_ok(&raw).map(|_| ())
+}
+
+/// `GET /api/v1/browser/stop`: closes the profile's browser.
+pub fn close_adspower_browser_blocking(
+    api_base: &str,
+    api_key: &str,
+    profile_id: &str,
+) -> Result<(), String> {
+    let base = validate_api_base(api_base)?;
+    let key = validate_api_key(api_key)?;
+    let url = build_browser_stop_url(&base, profile_id)?;
+    let raw = gated_curl(&base, &get_config(&url, key))?;
     api_result_ok(&raw).map(|_| ())
 }
 
@@ -287,5 +416,68 @@ mod tests {
         let err = parse_adspower_profiles_page(r#"{"code":-1,"msg":"API key invalid"}"#).unwrap_err();
         assert!(err.contains("API key invalid"));
         assert!(api_result_ok(r#"{"code":0,"data":{},"msg":"Success"}"#).is_ok());
+    }
+
+    #[test]
+    fn adspower_rate_gate_spaces_calls() {
+        let gap = Duration::from_millis(40);
+        let gate = RateGate::new(gap);
+        gate.wait_for_turn();
+        let first = Instant::now();
+        gate.wait_for_turn();
+        assert!(first.elapsed() >= gap - Duration::from_millis(1));
+        let second = Instant::now();
+        gate.wait_for_turn();
+        assert!(second.elapsed() >= gap - Duration::from_millis(1));
+    }
+
+    #[test]
+    fn browser_urls_are_built_for_valid_ids() {
+        let base = "http://127.0.0.1:50325";
+        assert_eq!(build_status_url(base), "http://127.0.0.1:50325/status");
+        assert_eq!(
+            build_browser_active_url(base, " k12abc ").unwrap(),
+            "http://127.0.0.1:50325/api/v1/browser/active?user_id=k12abc"
+        );
+        assert_eq!(
+            build_browser_start_url(base, "k_1-b").unwrap(),
+            "http://127.0.0.1:50325/api/v1/browser/start?user_id=k_1-b"
+        );
+        assert_eq!(
+            build_browser_stop_url(base, "k12abc").unwrap(),
+            "http://127.0.0.1:50325/api/v1/browser/stop?user_id=k12abc"
+        );
+    }
+
+    #[test]
+    fn browser_urls_reject_bad_profile_ids() {
+        let base = "http://127.0.0.1:50325";
+        for bad in ["a\"b", "a\nb", "a\rb", "a/b", "a\\b", "a b", "a&x=1", "a?b", ""] {
+            assert!(build_browser_active_url(base, bad).is_err(), "active accepted {bad:?}");
+            assert!(build_browser_start_url(base, bad).is_err(), "start accepted {bad:?}");
+            assert!(build_browser_stop_url(base, bad).is_err(), "stop accepted {bad:?}");
+        }
+    }
+
+    #[test]
+    fn parses_browser_active_status() {
+        let active = r#"{"code":0,"data":{"status":"Active","ws":{}},"msg":"success"}"#;
+        let inactive = r#"{"code":0,"data":{"status":"Inactive"},"msg":"success"}"#;
+        assert!(parse_browser_active(active).unwrap());
+        assert!(!parse_browser_active(inactive).unwrap());
+        assert!(parse_browser_active(r#"{"code":0,"data":{},"msg":"success"}"#).is_err());
+        let err = parse_browser_active(r#"{"code":-1,"data":{},"msg":"failed"}"#).unwrap_err();
+        assert!(err.contains("failed") && err.contains("-1"));
+    }
+
+    #[test]
+    fn browser_active_status_is_strict() {
+        assert_eq!(parse_browser_active(r#"{"code":0,"data":{"status":"Active"},"msg":"success"}"#), Ok(true));
+        assert_eq!(parse_browser_active(r#"{"code":0,"data":{"status":"Inactive"},"msg":"success"}"#), Ok(false));
+        for bad in ["active", "Starting", "", "inactive"] {
+            let raw = format!(r#"{{"code":0,"data":{{"status":"{bad}"}},"msg":"success"}}"#);
+            assert!(parse_browser_active(&raw).is_err(), "{bad:?} must not read as closed");
+        }
+        assert!(parse_browser_active(r#"{"code":0,"data":{},"msg":"success"}"#).is_err());
     }
 }

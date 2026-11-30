@@ -1,6 +1,8 @@
 pub mod adspower;
 pub mod browser_profiles;
 pub mod gologin;
+pub mod profile_flow;
+pub mod profile_runtime;
 pub mod providers;
 pub mod proxy_engine;
 pub mod settings;
@@ -92,6 +94,10 @@ pub struct HubSnapshot {
     pub providers: Vec<ProviderView>,
     pub browser_profiles: Vec<BrowserProfileSummary>,
     pub settings: SettingsView,
+    pub profiles: Vec<profile_runtime::ProfileCardView>,
+    pub countries: Vec<profile_flow::CountryOption>,
+    pub setup: profile_runtime::SetupStatus,
+    pub protection: profile_runtime::ProtectionView,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -136,6 +142,9 @@ pub struct HubCore {
     pub browser_profiles: Vec<BrowserProfileSummary>,
     pub host_isp_ip: Option<String>,
     runtimes: HashMap<String, ActiveSlotRuntime>,
+    /// Per-profile Bật/Tắt state of the profile-first flow (RAM only).
+    pub profile_runs: HashMap<String, profile_flow::ProfileRun>,
+    pub browser_link: profile_runtime::BrowserLink,
 }
 
 impl Default for HubCore {
@@ -167,6 +176,8 @@ impl HubCore {
             browser_profiles: Vec::new(),
             host_isp_ip: None,
             runtimes: HashMap::new(),
+            profile_runs: HashMap::new(),
+            browser_link: profile_runtime::BrowserLink::default(),
         }
     }
 
@@ -452,6 +463,7 @@ impl HubCore {
             })
             .collect();
 
+        let pv = profile_runtime::build_profile_views(self);
         HubSnapshot {
             host_isp_ip: self.host_isp_ip.clone(),
             surfshark_adapter: self.active_surfshark_adapter(),
@@ -462,6 +474,10 @@ impl HubCore {
             providers,
             browser_profiles: self.browser_profiles.clone(),
             settings: self.persisted.settings.to_view(wireproxy_ready),
+            profiles: pv.profiles,
+            countries: pv.countries,
+            setup: pv.setup,
+            protection: pv.protection,
         }
     }
 }
@@ -743,10 +759,16 @@ async fn save_settings(
 ) -> Result<HubSnapshot, String> {
     let mut guard = state.lock().map_err(|_| "State lock poisoned".to_string())?;
     let previous_browser_provider = guard.persisted.settings.browser_provider;
+    if payload.browser_provider != previous_browser_provider
+        && profile_flow::any_run_active(&guard.profile_runs)
+    {
+        return Err("Turn all profiles off before switching the browser provider".to_string());
+    }
     guard.persisted.settings.apply_update(payload)?;
     if guard.persisted.settings.browser_provider != previous_browser_provider {
         // Profiles from the old provider must not be offered to the new one.
         guard.browser_profiles.clear();
+        guard.browser_link = profile_runtime::BrowserLink::default();
     }
     let (sk, sa, sd) = (
         guard.persisted.settings.wg_private_key.clone(),
@@ -1332,16 +1354,34 @@ async fn fetch_browser_profiles(state: State<'_, SharedHub>) -> Result<HubSnapsh
         browser_credentials(&guard.persisted.settings)
     };
     let provider = creds.provider;
-    let profiles = tokio::task::spawn_blocking(move || fetch_profiles_blocking(&creds))
+    let fetched = tokio::task::spawn_blocking(move || fetch_profiles_blocking(&creds))
         .await
-        .map_err(|e| format!("{} task failed: {e}", provider.label()))??;
+        .map_err(|e| format!("{} task failed: {e}", provider.label()))?;
 
     let mut guard = hub.lock().map_err(|_| "State lock poisoned".to_string())?;
     // The provider may have been switched while the request was in flight.
-    if guard.persisted.settings.browser_provider == provider {
-        guard.browser_profiles = profiles;
+    let still_active = guard.persisted.settings.browser_provider == provider;
+    match fetched {
+        Ok(profiles) => {
+            if still_active {
+                guard.browser_profiles = profiles;
+                guard.browser_link = profile_runtime::BrowserLink {
+                    state: profile_runtime::LinkState::Ok,
+                    message: String::new(),
+                };
+            }
+            Ok(guard.build_snapshot())
+        }
+        Err(e) => {
+            if still_active {
+                guard.browser_link = profile_runtime::BrowserLink {
+                    state: profile_runtime::LinkState::Error,
+                    message: e.clone(),
+                };
+            }
+            Err(e)
+        }
     }
-    Ok(guard.build_snapshot())
 }
 
 #[tauri::command]
@@ -1578,6 +1618,9 @@ pub fn run() {
             check_slot_ip,
             fetch_browser_profiles,
             assign_slot_to_browser_profile,
+            profile_runtime::set_profile_country,
+            profile_runtime::start_profile,
+            profile_runtime::stop_profile,
             install_wireproxy
         ])
         .build(tauri::generate_context!())

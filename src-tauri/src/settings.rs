@@ -212,7 +212,12 @@ pub struct PersistedState {
 impl Default for PersistedState {
     fn default() -> Self {
         Self {
-            settings: AppSettings::default(),
+            // Fresh installs start on AdsPower. `AppSettings::default()` stays GoLogin so
+            // existing state files without `browserProvider` keep their GoLogin setup.
+            settings: AppSettings {
+                browser_provider: BrowserProvider::Adspower,
+                ..AppSettings::default()
+            },
             slots: vec![ProxySlotConfig::default()],
             providers: crate::providers::VpnProvider::all()
                 .into_iter()
@@ -656,5 +661,15 @@ mod tests {
         s.apply_update(ok).expect("valid update");
         assert_eq!(s.browser_provider, BrowserProvider::Adspower);
         assert_eq!(s.adspower_api_key, "secret-key-123456");
+    }
+
+    #[test]
+    fn fresh_install_starts_on_adspower_but_legacy_settings_stay_gologin() {
+        assert_eq!(PersistedState::default().settings.browser_provider, BrowserProvider::Adspower);
+        let legacy: PersistedState =
+            serde_json::from_str(r#"{"settings":{"gologinToken":"gl_x"}}"#).expect("legacy loads");
+        assert_eq!(legacy.settings.browser_provider, BrowserProvider::Gologin);
+        let empty: PersistedState = serde_json::from_str("{}").expect("empty loads");
+        assert_eq!(empty.settings.browser_provider, BrowserProvider::Adspower);
     }
 }

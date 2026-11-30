@@ -1,4 +1,4 @@
-# s-proxy — Hybrid Surfshark VPN Proxy Hub for GoLogin (Windows & macOS)
+# s-proxy — Hybrid Surfshark VPN Proxy Hub for antidetect browsers (AdsPower, GoLogin) on Windows & macOS
 
 A Tauri 2 tray-first application that turns Surfshark VPN into local SOCKS5/HTTP proxy endpoints (`127.0.0.1:<port>`) and synchronizes them directly to GoLogin browser profiles. Designed for cross-platform Windows and macOS environments.
 
@@ -11,6 +11,25 @@ A Tauri 2 tray-first application that turns Surfshark VPN into local SOCKS5/HTTP
 2. **Multi-Proxy Userspace WireGuard Mode (`127.0.0.1:10801+`)**
    - Parses Surfshark's local catalog entries (`general_locations.dat`, `static_locations.dat`, or macOS `/Applications/Surfshark.app/Contents/Resources/clusters.json`).
    - Spawns parallel userspace WireGuard proxy slots via `wireproxy` (with Darwin arm64/amd64 and Windows auto-installer support) so multiple GoLogin browser profiles can operate simultaneously across different country IPs.
+
+## Profile-first flow (default screen)
+
+Pick a profile, pick a country, press **Bật**. Slots, ports and tunnels are an internal detail; the technical screens live under **Nâng cao**.
+
+1. Open the AdsPower app (Local API on). s-proxy connects on launch and lists your profiles.
+2. Choose a country for a profile (the server is remembered: the IP stays fixed for that profile).
+3. Press **Bật**. s-proxy runs five steps in a fixed order and shows "Bước n/5":
+   `Preflight -> Tunnel -> VerifyIp -> AssignProxy -> OpenProfile`.
+
+Guarantees (fail-closed):
+
+- The profile is **never opened** before its exit IP is verified as a public address different from your ISP IP.
+- If the exit leaks or cannot be read, up to 2 other servers of the same country are tried, then the run stops and the profile stays closed.
+- After opening, s-proxy requires real traffic from the profile on its local proxy within 25 s. This is **detection after the fact**: AdsPower's API cannot read a profile's proxy back, so a profile that keeps its own saved `proxyid` could browse on that route for up to ~25 s before s-proxy closes it. Verify this on your own AdsPower profiles.
+- Providers that cannot open profiles (GoLogin) are shown as "unverified", never "protected".
+- WebRTC and DNS **inside the browser profile** are controlled by AdsPower: set the profile's WebRTC to Replace/Disable.
+
+Design: `intent/2026-11-30-profile-first-flow.md` (what/why) and `.plan.md` (user flow, architecture, sequences, proof).
 
 ## Build & Verify Commands
 
