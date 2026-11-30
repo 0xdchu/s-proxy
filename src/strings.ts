@@ -47,6 +47,9 @@ export interface I18nStrings {
     start: string;
     stop: string;
     delete: string;
+    cancel: string;
+    forceSwitch: string;
+    serverLabel: string;
     sync: string;
     selectProfilePrompt: string;
     adapterDiagnostics: string;
@@ -345,6 +348,9 @@ export const DICTIONARY: Record<AppLanguage, I18nStrings> = {
       start: "Khởi động",
       stop: "Dừng",
       delete: "Xóa",
+      cancel: "Hủy",
+      forceSwitch: "Vẫn đổi",
+      serverLabel: "Máy chủ",
       sync: "Gán Profile",
       selectProfilePrompt: "-- Chọn Profile --",
       adapterDiagnostics: "Chẩn đoán Card Mạng Hệ thống (Fail-Closed Chống Rò Rỉ)",
@@ -688,6 +694,9 @@ export const DICTIONARY: Record<AppLanguage, I18nStrings> = {
       start: "Start",
       stop: "Stop",
       delete: "Delete",
+      cancel: "Cancel",
+      forceSwitch: "Switch anyway",
+      serverLabel: "Server",
       sync: "Assign Profile",
       selectProfilePrompt: "-- Select Profile --",
       adapterDiagnostics: "System Network Adapters (Fail-Closed Diagnostics)",

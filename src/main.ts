@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { DICTIONARY, type I18nStrings } from "./strings";
+import { confirmInApp } from "./dialog";
 import {
   attachProfilesEvents,
   renderProfilesTab,
@@ -1186,16 +1187,35 @@ async function handleToggleSecurityFeature(feature: string, enabled: boolean): P
 }
 
 async function handleDeleteSlot(slotId: string): Promise<void> {
+  const strings = getStrings();
+  const slotName = snapshot?.slots.find((s) => s.id === slotId)?.name ?? "";
   const confirmMsg =
     currentLanguage === "vi"
       ? "Bạn có chắc chắn muốn xóa Slot Proxy này không?"
       : "Are you sure you want to delete this Proxy Slot?";
-  if (!window.confirm(confirmMsg)) return;
+  const confirmed = await confirmInApp({
+    title: slotName
+      ? currentLanguage === "vi"
+        ? `Xóa Slot ${slotName}?`
+        : `Delete Slot ${slotName}?`
+      : currentLanguage === "vi"
+        ? "Xóa Slot?"
+        : "Delete Slot?",
+    body: confirmMsg,
+    confirmLabel: strings.hub.delete,
+    cancelLabel: strings.hub.cancel,
+    danger: true,
+  });
+  if (!confirmed) return;
 
   try {
     const res = await invoke<HubSnapshot>("delete_slot", { slotId });
     applySnapshot(res);
-    showToast(currentLanguage === "vi" ? "Đã xóa slot" : "Slot deleted");
+    showToast(
+      currentLanguage === "vi"
+        ? `Đã xóa Slot ${slotName || slotId}`
+        : `Deleted Slot ${slotName || slotId}`
+    );
   } catch (err) {
     showToast(`Error: ${String(err)}`);
   }
@@ -1265,22 +1285,30 @@ async function handleSwitchSlotLocation(slotId: string, locationId: string): Pro
 
         const warnMsg =
           currentLanguage === "vi"
-            ? `⚠️ CẢNH BÁO DI CHUYỂN PHI LOGIC (Impossible Travel Guard)!\n\n` +
-              `• Hiện tại: ${curLabel}\n` +
+            ? `• Hiện tại: ${curLabel}\n` +
               `• Đích chuyển tới: ${targetLabel}\n` +
               `• Khoảng cách thực tế: ~${evalRes.distanceKm.toLocaleString()} km (Dù cùng múi giờ ${slot.utcOffset || ""})\n\n` +
               `Việc đổi IP nhảy xa hàng nghìn km chỉ sau vài phút rất dễ bị các nền tảng (Google, Facebook, TikTok, Amazon, GoLogin...) phát hiện bất thường vị trí (Impossible Travel).\n\n` +
               `💡 Gợi ý an toàn: Hãy chọn ${safeSuggestion}.\n\n` +
               `Bạn có chắc chắn vẫn muốn ép buộc chuyển sang ${targetLabel}?`
-            : `⚠️ IMPOSSIBLE TRAVEL WARNING!\n\n` +
-              `• Current: ${curLabel}\n` +
+            : `• Current: ${curLabel}\n` +
               `• Target: ${targetLabel}\n` +
               `• Real Distance: ~${evalRes.distanceKm.toLocaleString()} km (Same timezone ${slot.utcOffset || ""})\n\n` +
               `Jumping thousands of kilometers within minutes triggers anti-fraud Impossible Travel detection on platforms.\n\n` +
               `💡 Safe recommendation: Pick ${safeSuggestion}.\n\n` +
               `Force switch to ${targetLabel} anyway?`;
 
-        if (!window.confirm(warnMsg)) {
+        const confirmed = await confirmInApp({
+          title:
+            currentLanguage === "vi"
+              ? "Cảnh báo di chuyển phi logic (Impossible Travel Guard)"
+              : "Impossible Travel warning",
+          body: warnMsg,
+          confirmLabel: getStrings().hub.forceSwitch,
+          cancelLabel: getStrings().hub.cancel,
+          danger: true,
+        });
+        if (!confirmed) {
           render();
           return;
         }
@@ -1625,15 +1653,30 @@ function renderHubTab(snap: HubSnapshot): string {
               )
               .join("");
 
-            const egressInfo = slot.egress
-              ? `<span class="mono bold">${escapeHtml(slot.egress.exitIp)}</span>
-                 <span class="subtext">${escapeHtml(slot.egress.city ? `${slot.egress.city}, ` : "")}${escapeHtml(slot.egress.country)} &bull; ${slot.egress.latencyMs}ms</span>`
-              : `<span class="subtext">${escapeHtml(strings.status.leakUnchecked)}</span>`;
+            // Result row: one muted line. Parts are kept as plain text for the title attribute.
+            const resultParts: { text: string; mono?: boolean }[] = [];
+            if (slot.egress) {
+              resultParts.push({ text: slot.egress.exitIp, mono: true });
+              resultParts.push({ text: `${slot.egress.latencyMs}ms` });
+              resultParts.push({
+                text: `${slot.egress.city ? `${slot.egress.city}, ` : ""}${slot.egress.country}`,
+              });
+            } else {
+              resultParts.push({ text: strings.status.leakUnchecked });
+            }
+            if (isRunning) {
+              resultParts.push({
+                text: `${slot.activeConnections} conn · ${formatBytes(slot.bytesTransferred)}`,
+                mono: true,
+              });
+            }
+            const resultText = resultParts.map((p) => p.text).join(" · ");
+            const resultHtml = resultParts
+              .map((p) => (p.mono ? `<span class="mono">${escapeHtml(p.text)}</span>` : escapeHtml(p.text)))
+              .join(" · ");
 
             const iconBadgeText =
-              slot.mode === "adapter_bridge"
-                ? "⚡"
-                : `🌐 ${escapeHtml(slot.countryCode || "")}`;
+              slot.mode === "adapter_bridge" ? "ADP" : escapeHtml(slot.countryCode || "WG");
 
             const slotTzInfo =
               slot.mode === "userspace_wg" && slot.tzGroup
@@ -1732,104 +1775,84 @@ function renderHubTab(snap: HubSnapshot): string {
               return out;
             };
 
-            const sameTzSwitcherHtml =
+            const tzTagsHtml = slotTzInfo
+              ? `<span class="slot-tag mono" title="${escapeHtml(slotTzInfo.groupLabel || "")}">${escapeHtml(slotTzInfo.tzBadge || "")}</span>${
+                  currentSlotGeo
+                    ? `<span class="slot-tag slot-tag-safe" title="${escapeHtml(currentSlotGeo.safeNeighborsNote)}">${escapeHtml(currentSlotGeo.shortBadge)}</span>`
+                    : ""
+                }`
+              : "";
+
+            const serverRowHtml =
               slot.mode === "userspace_wg" && sameTzAlternatives.length > 1
-                ? `<div class="slot-subtext subtext" style="margin-top:4px; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-                     <span class="badge badge-os mono" title="${escapeHtml(slotTzInfo?.groupLabel || "")}">🕒 ${escapeHtml(slotTzInfo?.tzBadge || "")}</span>
-                     ${currentSlotGeo ? `<span class="badge badge-safe" title="${escapeHtml(currentSlotGeo.safeNeighborsNote)}">${escapeHtml(currentSlotGeo.shortBadge)}</span>` : ""}
-                     <select class="select-input select-same-tz-switch" data-slot-id="${escapeHtml(slot.id)}" style="height:26px; font-size:12px; padding:2px 8px; max-width:320px;" title="${currentLanguage === "vi" ? "Bộ lọc chống Impossible Travel: Ưu tiên đổi cùng thành phố (🟢) hoặc láng giềng gần (🟡), cảnh báo nếu chọn nơi quá xa (🔴)" : "Impossible Travel Guard: Prioritizes same-city (🟢) or nearby neighbor (🟡), warns on distant jump (🔴)"}">
+                ? `<div class="slot-server">
+                     <label class="slot-server-label" for="slot-server-${escapeHtml(slot.id)}">${escapeHtml(strings.hub.serverLabel)}</label>
+                     <select id="slot-server-${escapeHtml(slot.id)}" class="select-input select-same-tz-switch" data-slot-id="${escapeHtml(slot.id)}" title="${currentLanguage === "vi" ? "Bộ lọc chống Impossible Travel: Ưu tiên đổi cùng thành phố (🟢) hoặc láng giềng gần (🟡), cảnh báo nếu chọn nơi quá xa (🔴)" : "Impossible Travel Guard: Prioritizes same-city (🟢) or nearby neighbor (🟡), warns on distant jump (🔴)"}">
                        ${renderFailoverOptionsHtml()}
                      </select>
+                     ${tzTagsHtml ? `<div class="slot-tags">${tzTagsHtml}</div>` : ""}
                    </div>`
-                : slotTzInfo
-                  ? `<div class="slot-subtext subtext" style="margin-top:4px; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-                       <span class="badge badge-os mono">🕒 ${escapeHtml(slotTzInfo.tzBadge)}</span>
-                       ${currentSlotGeo ? `<span class="badge badge-safe" title="${escapeHtml(currentSlotGeo.safeNeighborsNote)}">${escapeHtml(currentSlotGeo.shortBadge)}</span>` : ""}
-                     </div>`
+                : tzTagsHtml
+                  ? `<div class="slot-server"><div class="slot-tags">${tzTagsHtml}</div></div>`
                   : "";
+
+            const modeLabel =
+              slot.mode === "adapter_bridge" ? strings.status.modeAdapterBridge : strings.status.modeUserspaceWg;
+            const connLabel = slot.connectionName || slot.boundAdapterName || slot.adapterHint || "auto";
+            const address = `${slot.listenHost}:${slot.port}`;
+            const metaText = `${address} · ${modeLabel} · ${connLabel}`;
+
+            const linkRowHtml =
+              snap.settings.browserProvider !== "manual" && snap.browserProfiles.length > 0
+                ? `<div class="slot-link">
+                     <select class="select-input select-hub-profile" data-slot-id="${escapeHtml(slot.id)}" aria-label="${escapeHtml(strings.hub.colGoLogin)}">
+                       <option value="">${escapeHtml(strings.hub.selectProfilePrompt)}</option>
+                       ${profileOptions}
+                     </select>
+                     <button type="button" class="btn btn-secondary btn-sm btn-hub-sync" data-slot-id="${escapeHtml(slot.id)}">
+                       ${escapeHtml(strings.hub.sync)}
+                     </button>
+                   </div>`
+                : "";
 
             return `
               <div class="surf-card slot-card" data-slot-id="${escapeHtml(slot.id)}">
-                <div class="slot-block-left">
-                  <div class="dark-icon-badge" title="${slot.mode === "adapter_bridge" ? "Adapter Bridge" : "Multi-VPN"}">
-                    ${iconBadgeText}
-                  </div>
-                  <div class="slot-left-info">
-                    <div class="slot-name">${escapeHtml(slot.name)}</div>
-                    <div class="slot-subtext subtext">
-                      <span class="mono">${escapeHtml(slot.listenHost)}:${slot.port}</span>
-                      <span class="bullet">&bull;</span>
-                      <span class="badge ${slot.mode === "adapter_bridge" ? "badge-running" : "badge-safe"}">
-                        ${slot.mode === "adapter_bridge" ? escapeHtml(strings.status.modeAdapterBridge) : escapeHtml(strings.status.modeUserspaceWg)}
-                      </span>
-                      <span class="bullet">&bull;</span>
-                      <span class="mono">${escapeHtml(slot.connectionName || slot.boundAdapterName || slot.adapterHint || "auto")}</span>
-                    </div>
-                    ${sameTzSwitcherHtml}
-                  </div>
-                </div>
-
-                <div class="slot-block-egress">
-                  <div class="egress-top-row">
+                <div class="slot-head">
+                  <div class="dark-icon-badge" title="${slot.mode === "adapter_bridge" ? "Adapter Bridge" : "Multi-VPN"}">${iconBadgeText}</div>
+                  <div class="slot-title" title="${escapeHtml(slot.name)}">${escapeHtml(slot.name)}</div>
+                  <div class="slot-head-badges">
                     ${renderStatusBadge(slot.status)}
                     ${renderLeakBadge(slot)}
-                    ${
-                      isRunning
-                        ? `<span class="traffic-text mono">${slot.activeConnections} conn &bull; ${formatBytes(slot.bytesTransferred)}</span>`
-                        : ""
-                    }
-                  </div>
-                  <div class="egress-ip-row">
-                    ${egressInfo}
                   </div>
                 </div>
 
-                <div class="slot-block-gologin">
-                  ${
-                    snap.browserProfiles.length === 0
-                      ? `<button type="button" class="btn btn-secondary btn-sm btn-hub-connect-provider" ${
-                          profilesFetch.status === "loading" ? "disabled" : ""
-                        }>
-                          ${escapeHtml(
-                            profilesFetch.status === "loading"
-                              ? strings.gologin.statusConnecting.replace("{provider}", providerLabel(snap.settings.browserProvider))
-                              : `${strings.gologin.connectBtn} ${providerLabel(snap.settings.browserProvider)}`
-                          )}
-                        </button>
-                        ${
-                          profilesFetch.status === "error"
-                            ? `<span class="subtext connect-error">${escapeHtml(
-                                strings.gologin.statusFailed.replace("{provider}", providerLabel(snap.settings.browserProvider))
-                              )}</span>`
-                            : ""
-                        }`
-                      : `<select class="select-input select-hub-profile" data-slot-id="${escapeHtml(slot.id)}">
-                          <option value="">${escapeHtml(strings.hub.selectProfilePrompt)}</option>
-                          ${profileOptions}
-                        </select>
-                        <button type="button" class="btn btn-secondary btn-sm btn-hub-sync" data-slot-id="${escapeHtml(slot.id)}">
-                          ${escapeHtml(strings.hub.sync)}
-                        </button>`
-                  }
+                <div class="slot-meta" title="${escapeHtml(metaText)}">
+                  <span class="mono">${escapeHtml(address)}</span> &middot; ${escapeHtml(modeLabel)} &middot; <span class="mono">${escapeHtml(connLabel)}</span>
                 </div>
 
-                <div class="slot-block-actions">
-                  <div class="btn-group-sm">
+                ${serverRowHtml}
+
+                <div class="slot-result" title="${escapeHtml(resultText)}">${resultHtml}</div>
+
+                ${linkRowHtml}
+
+                <div class="slot-actions">
+                  <div class="slot-actions-main">
+                    <button type="button" class="btn btn-sm ${isRunning ? "btn-danger-outline" : "btn-primary"} btn-toggle-slot" data-slot-id="${escapeHtml(slot.id)}" data-start="${!isRunning}">
+                      ${isRunning ? escapeHtml(strings.hub.stop) : escapeHtml(strings.hub.start)}
+                    </button>
+                    <button type="button" class="btn btn-sm btn-secondary btn-check-ip" data-slot-id="${escapeHtml(slot.id)}" ${!isRunning ? "disabled" : ""}>
+                      ${escapeHtml(strings.hub.checkIp)}
+                    </button>
                     <button type="button" class="btn btn-sm btn-secondary btn-copy" data-copy="${escapeHtml(slot.socks5Uri)}" data-label="SOCKS5">
                       ${escapeHtml(strings.hub.copySocks5)}
                     </button>
                     <button type="button" class="btn btn-sm btn-secondary btn-copy" data-copy="${escapeHtml(slot.httpUri)}" data-label="HTTP">
                       ${escapeHtml(strings.hub.copyHttp)}
                     </button>
-                    <button type="button" class="btn btn-sm btn-secondary btn-check-ip" data-slot-id="${escapeHtml(slot.id)}" ${!isRunning ? "disabled" : ""}>
-                      ${escapeHtml(strings.hub.checkIp)}
-                    </button>
                   </div>
-                  <div class="btn-group-sm">
-                    <button type="button" class="btn btn-sm ${isRunning ? "btn-danger" : "btn-primary"} btn-toggle-slot" data-slot-id="${escapeHtml(slot.id)}" data-start="${!isRunning}">
-                      ${isRunning ? escapeHtml(strings.hub.stop) : escapeHtml(strings.hub.start)}
-                    </button>
-                    <button type="button" class="btn btn-sm btn-danger btn-delete-slot" data-slot-id="${escapeHtml(slot.id)}">
+                  <div class="slot-actions-end">
+                    <button type="button" class="btn btn-sm btn-text-danger btn-delete-slot" data-slot-id="${escapeHtml(slot.id)}">
                       ${escapeHtml(strings.hub.delete)}
                     </button>
                   </div>
@@ -4319,13 +4342,6 @@ function attachEventListeners(): void {
       void handleFetchGoLoginProfiles();
     });
   }
-
-  // Hub slot row: connect to the antidetect browser when no profiles are loaded yet
-  document.querySelectorAll<HTMLButtonElement>(".btn-hub-connect-provider").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      void handleFetchGoLoginProfiles();
-    });
-  });
 
   // Provider switch (AdsPower / GoLogin) on the profiles tab
   document.querySelectorAll<HTMLButtonElement>(".provider-switch-btn").forEach((btn) => {
