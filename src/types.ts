@@ -64,7 +64,9 @@ export interface SurfsharkLocation {
   ianaTimezone: string;
 }
 
-export interface GoLoginProfileSummary {
+export type BrowserProvider = "gologin" | "adspower";
+
+export interface BrowserProfileSummary {
   id: string;
   name: string;
   os: string;
@@ -80,6 +82,10 @@ export interface SettingsView {
   wgDns: string;
   hasGologinToken: boolean;
   gologinTokenMasked: string;
+  browserProvider: BrowserProvider;
+  adspowerApiBase: string;
+  hasAdspowerApiKey: boolean;
+  adspowerApiKeyMasked: string;
   basePort: number;
   allowLan: boolean;
   language: AppLanguage;
@@ -97,6 +103,9 @@ export interface SettingsUpdatePayload {
   wgAddress: string;
   wgDns: string;
   gologinToken: string | null;
+  browserProvider: BrowserProvider;
+  adspowerApiBase: string;
+  adspowerApiKey: string | null;
   basePort: number;
   allowLan: boolean;
   language: AppLanguage;
@@ -132,8 +141,8 @@ export interface ProxySlotView {
   activeConnections: number;
   bytesTransferred: number;
   egress: EgressCheckResult | null;
-  linkedGologinProfileId: string;
-  linkedGologinProfileName: string;
+  linkedProfileId: string;
+  linkedProfileName: string;
   autoStart: boolean;
 }
 
@@ -145,7 +154,7 @@ export interface HubSnapshot {
   locationsCount: number;
   locations: SurfsharkLocation[];
   providers: ProviderView[];
-  gologinProfiles: GoLoginProfileSummary[];
+  browserProfiles: BrowserProfileSummary[];
   settings: SettingsView;
 }
 

@@ -1,3 +1,5 @@
+pub mod adspower;
+pub mod browser_profiles;
 pub mod gologin;
 pub mod providers;
 pub mod proxy_engine;
@@ -5,11 +7,10 @@ pub mod settings;
 pub mod surfshark;
 pub mod wireguard;
 
-use gologin::{
-    check_slot_egress_blocking, detect_host_isp_ip_with_interface_blocking,
-    fetch_gologin_profiles_blocking, update_gologin_profile_proxy_blocking, EgressCheckResult,
-    GoLoginProfileSummary, LeakStatus,
+use browser_profiles::{
+    fetch_profiles_blocking, update_profile_proxy_blocking, BrowserCredentials, BrowserProfileSummary,
 };
+use gologin::{check_slot_egress_blocking, detect_host_isp_ip_with_interface_blocking, EgressCheckResult, LeakStatus};
 use providers::{
     fetch_mullvad_catalog_blocking, fetch_nordvpn_catalog_blocking,
     fetch_nordvpn_private_key_blocking, load_cached_provider_locations,
@@ -74,8 +75,8 @@ pub struct ProxySlotView {
     pub active_connections: usize,
     pub bytes_transferred: u64,
     pub egress: Option<EgressCheckResult>,
-    pub linked_gologin_profile_id: String,
-    pub linked_gologin_profile_name: String,
+    pub linked_profile_id: String,
+    pub linked_profile_name: String,
     pub auto_start: bool,
 }
 
@@ -89,7 +90,7 @@ pub struct HubSnapshot {
     pub locations_count: usize,
     pub locations: Vec<SurfsharkLocation>,
     pub providers: Vec<ProviderView>,
-    pub gologin_profiles: Vec<GoLoginProfileSummary>,
+    pub browser_profiles: Vec<BrowserProfileSummary>,
     pub settings: SettingsView,
 }
 
@@ -132,7 +133,7 @@ pub struct HubCore {
     pub adapters: Vec<DetectedAdapter>,
     pub locations: Vec<SurfsharkLocation>,
     pub provider_catalogs: HashMap<VpnProvider, Vec<SurfsharkLocation>>,
-    pub gologin_profiles: Vec<GoLoginProfileSummary>,
+    pub browser_profiles: Vec<BrowserProfileSummary>,
     pub host_isp_ip: Option<String>,
     runtimes: HashMap<String, ActiveSlotRuntime>,
 }
@@ -163,7 +164,7 @@ impl HubCore {
             adapters,
             locations,
             provider_catalogs,
-            gologin_profiles: Vec::new(),
+            browser_profiles: Vec::new(),
             host_isp_ip: None,
             runtimes: HashMap::new(),
         }
@@ -333,6 +334,7 @@ impl HubCore {
             resolve_wireproxy_binary(&self.persisted.settings.wireproxy_path).is_some();
 
         let all_locs = self.all_locations();
+        let active_browser_provider = self.persisted.settings.browser_provider;
 
         let slots = self
             .persisted
@@ -422,8 +424,17 @@ impl HubCore {
                     active_connections: active_conn,
                     bytes_transferred: bytes_tx,
                     egress,
-                    linked_gologin_profile_id: cfg.linked_gologin_profile_id.clone(),
-                    linked_gologin_profile_name: cfg.linked_gologin_profile_name.clone(),
+                    // A link only counts for the provider that created it.
+                    linked_profile_id: if cfg.linked_profile_provider == active_browser_provider {
+                        cfg.linked_profile_id.clone()
+                    } else {
+                        String::new()
+                    },
+                    linked_profile_name: if cfg.linked_profile_provider == active_browser_provider {
+                        cfg.linked_profile_name.clone()
+                    } else {
+                        String::new()
+                    },
                     auto_start: cfg.auto_start,
                 }
             })
@@ -449,7 +460,7 @@ impl HubCore {
             locations_count: all_locs.len(),
             locations: all_locs,
             providers,
-            gologin_profiles: self.gologin_profiles.clone(),
+            browser_profiles: self.browser_profiles.clone(),
             settings: self.persisted.settings.to_view(wireproxy_ready),
         }
     }
@@ -731,7 +742,12 @@ async fn save_settings(
     state: State<'_, SharedHub>,
 ) -> Result<HubSnapshot, String> {
     let mut guard = state.lock().map_err(|_| "State lock poisoned".to_string())?;
+    let previous_browser_provider = guard.persisted.settings.browser_provider;
     guard.persisted.settings.apply_update(payload)?;
+    if guard.persisted.settings.browser_provider != previous_browser_provider {
+        // Profiles from the old provider must not be offered to the new one.
+        guard.browser_profiles.clear();
+    }
     let (sk, sa, sd) = (
         guard.persisted.settings.wg_private_key.clone(),
         guard.persisted.settings.wg_address.clone(),
@@ -1025,8 +1041,9 @@ async fn create_slot(
             connection_name: conn_name,
             pub_key,
             adapter_hint: payload.adapter_hint.unwrap_or_default().trim().to_string(),
-            linked_gologin_profile_id: String::new(),
-            linked_gologin_profile_name: String::new(),
+            linked_profile_id: String::new(),
+            linked_profile_name: String::new(),
+            linked_profile_provider: guard.persisted.settings.browser_provider,
             auto_start: payload.auto_start,
         };
 
@@ -1298,31 +1315,44 @@ async fn set_security_toggle(
     Ok(guard.build_snapshot())
 }
 
+fn browser_credentials(settings: &settings::AppSettings) -> BrowserCredentials {
+    BrowserCredentials {
+        provider: settings.browser_provider,
+        gologin_token: settings.gologin_token.clone(),
+        adspower_api_base: settings.adspower_api_base.clone(),
+        adspower_api_key: settings.adspower_api_key.clone(),
+    }
+}
+
 #[tauri::command]
-async fn fetch_gologin_profiles(state: State<'_, SharedHub>) -> Result<HubSnapshot, String> {
+async fn fetch_browser_profiles(state: State<'_, SharedHub>) -> Result<HubSnapshot, String> {
     let hub = Arc::clone(&state);
-    let token = {
+    let creds = {
         let guard = hub.lock().map_err(|_| "State lock poisoned".to_string())?;
-        guard.persisted.settings.gologin_token.clone()
+        browser_credentials(&guard.persisted.settings)
     };
-    let profiles = tokio::task::spawn_blocking(move || fetch_gologin_profiles_blocking(&token))
+    let provider = creds.provider;
+    let profiles = tokio::task::spawn_blocking(move || fetch_profiles_blocking(&creds))
         .await
-        .map_err(|e| format!("GoLogin task failed: {e}"))??;
+        .map_err(|e| format!("{} task failed: {e}", provider.label()))??;
 
     let mut guard = hub.lock().map_err(|_| "State lock poisoned".to_string())?;
-    guard.gologin_profiles = profiles;
+    // The provider may have been switched while the request was in flight.
+    if guard.persisted.settings.browser_provider == provider {
+        guard.browser_profiles = profiles;
+    }
     Ok(guard.build_snapshot())
 }
 
 #[tauri::command]
-async fn assign_slot_to_gologin(
+async fn assign_slot_to_browser_profile(
     slot_id: String,
     profile_id: String,
     proxy_mode: String,
     state: State<'_, SharedHub>,
 ) -> Result<HubSnapshot, String> {
     let hub = Arc::clone(&state);
-    let (token, port, profile_name) = {
+    let (creds, port, profile_name) = {
         let guard = hub.lock().map_err(|_| "State lock poisoned".to_string())?;
         let slot = guard
             .persisted
@@ -1331,39 +1361,39 @@ async fn assign_slot_to_gologin(
             .find(|s| s.id == slot_id)
             .ok_or_else(|| format!("Slot '{slot_id}' not found"))?;
         let prof_name = guard
-            .gologin_profiles
+            .browser_profiles
             .iter()
             .find(|p| p.id == profile_id)
             .map(|p| p.name.clone())
             .unwrap_or_else(|| profile_id.clone());
         (
-            guard.persisted.settings.gologin_token.clone(),
+            browser_credentials(&guard.persisted.settings),
             slot.port,
             prof_name,
         )
     };
+    let provider = creds.provider;
 
     let pid_clone = profile_id.clone();
     let mode_clone = proxy_mode.clone();
     tokio::task::spawn_blocking(move || {
-        update_gologin_profile_proxy_blocking(&token, &pid_clone, &mode_clone, "127.0.0.1", port)
+        update_profile_proxy_blocking(&creds, &pid_clone, &mode_clone, "127.0.0.1", port)
     })
     .await
-    .map_err(|e| format!("GoLogin update task failed: {e}"))??;
+    .map_err(|e| format!("{} update task failed: {e}", provider.label()))??;
 
     let mut guard = hub.lock().map_err(|_| "State lock poisoned".to_string())?;
     if let Some(slot) = guard.persisted.slots.iter_mut().find(|s| s.id == slot_id) {
-        slot.linked_gologin_profile_id = profile_id.clone();
-        slot.linked_gologin_profile_name = profile_name;
+        slot.linked_profile_id = profile_id.clone();
+        slot.linked_profile_name = profile_name;
+        slot.linked_profile_provider = provider;
     }
-    if let Some(prof) = guard
-        .gologin_profiles
-        .iter_mut()
-        .find(|p| p.id == profile_id)
-    {
-        prof.proxy_mode = proxy_mode;
-        prof.proxy_host = "127.0.0.1".to_string();
-        prof.proxy_port = port;
+    if guard.persisted.settings.browser_provider == provider {
+        if let Some(prof) = guard.browser_profiles.iter_mut().find(|p| p.id == profile_id) {
+            prof.proxy_mode = proxy_mode;
+            prof.proxy_host = "127.0.0.1".to_string();
+            prof.proxy_port = port;
+        }
     }
     save_state_to_path(&state_file_path(), &guard.persisted)?;
     Ok(guard.build_snapshot())
@@ -1546,8 +1576,8 @@ pub fn run() {
             stop_all_slots,
             delete_slot,
             check_slot_ip,
-            fetch_gologin_profiles,
-            assign_slot_to_gologin,
+            fetch_browser_profiles,
+            assign_slot_to_browser_profile,
             install_wireproxy
         ])
         .build(tauri::generate_context!())
