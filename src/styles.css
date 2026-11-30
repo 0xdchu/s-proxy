@@ -2152,7 +2152,8 @@ table.data-table tr:last-child td {
 .lang-switch-rail .lang-btn:focus-visible,
 .pf-advtab:focus-visible,
 .pf-root button:focus-visible,
-.pf-root select:focus-visible {
+.pf-root select:focus-visible,
+.pf-root input:focus-visible {
   outline: 2px solid var(--teal);
   outline-offset: 2px;
 }
@@ -2278,9 +2279,62 @@ table.data-table tr:last-child td {
 /* Toolbar + list */
 .pf-toolbar {
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
   margin-bottom: -6px;
 }
+
+/* Source switch: AdsPower | Manual */
+.pf-src-ctl {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  background: var(--sidebar-bg);
+  border-radius: 10px;
+}
+.pf-src {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  padding: 5px 12px;
+  border-radius: 8px;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease-out, color 0.15s ease-out;
+}
+.pf-src:hover:not(:disabled):not(.pf-src-on) {
+  background: #EAECEF;
+  color: var(--text-primary);
+}
+.pf-src.pf-src-on {
+  background: #FFFFFF;
+  color: var(--text-primary);
+  box-shadow: 0 1px 4px rgba(21, 25, 34, 0.08);
+  cursor: default;
+}
+.pf-src:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* Inline add-profile form (manual mode) */
+.pf-add {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 12px 16px;
+}
+.pf-add-name { flex: 2 1 200px; min-width: 0; }
+.pf-add-country { flex: 1 1 180px; min-width: 0; cursor: pointer; }
+.pf-add-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.pf-add-name:hover:not(:disabled),
+.pf-add-country:hover:not(:disabled) { border-color: #C7CCD6; }
+.pf-add-name:disabled,
+.pf-add-country:disabled { opacity: 0.6; cursor: not-allowed; }
+.pf-add-actions .pf-btn-quiet { min-width: 0; }
 
 .pf-list {
   padding: 4px 20px;
@@ -2351,6 +2405,32 @@ table.data-table tr:last-child td {
 }
 .pf-note-warn { background: var(--warning-bg); }
 .pf-note-info { background: var(--teal-soft); }
+
+/* Manual mode: the proxy to paste into the antidetect browser */
+.pf-proxy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+.pf-proxy-uri {
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--border-subtle);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  user-select: all;
+  -webkit-user-select: all;
+  cursor: text;
+  overflow-wrap: anywhere;
+}
+.pf-paste-hint {
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
 
 .pf-chip {
   display: inline-block;

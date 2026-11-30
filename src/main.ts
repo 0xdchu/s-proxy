@@ -190,6 +190,7 @@ let profilesFetch: { status: ProfilesFetchStatus; message: string } = { status: 
 let autoConnectTried = false;
 
 function providerLabel(provider: BrowserProvider): string {
+  if (provider === "manual") return getStrings().profiles.providerManual;
   return provider === "adspower" ? "AdsPower" : "GoLogin";
 }
 
@@ -1379,7 +1380,10 @@ async function handleSwitchBrowserProvider(provider: BrowserProvider): Promise<v
   try {
     const res = await invoke<HubSnapshot>("save_settings", { payload });
     applySnapshot(res);
-    if (provider === "adspower" || res.settings.hasGologinToken) {
+    if (provider === "manual") {
+      // No API and no token: the profile list is local, so a plain snapshot refresh is enough.
+      applySnapshot(await invoke<HubSnapshot>("get_hub_snapshot"));
+    } else if (provider === "adspower" || res.settings.hasGologinToken) {
       void handleFetchGoLoginProfiles();
     }
   } catch (err) {
@@ -3232,6 +3236,7 @@ function renderSettingsTab(snap: HubSnapshot): string {
               <select id="setting-browser-provider" class="select-input">
                 <option value="adspower" ${s.browserProvider === "adspower" ? "selected" : ""}>AdsPower</option>
                 <option value="gologin" ${s.browserProvider === "gologin" ? "selected" : ""}>GoLogin</option>
+                <option value="manual" ${s.browserProvider === "manual" ? "selected" : ""}>${escapeHtml(strings.profiles.providerManual)}</option>
               </select>
             </div>
 
@@ -3818,6 +3823,7 @@ function makeProfilesCtx(): ProfilesCtx {
       activeTab = tab;
       render();
     },
+    switchProvider: handleSwitchBrowserProvider,
   };
 }
 
