@@ -1,4 +1,7 @@
+/** The IPC contract (Rust enum) still knows "vi"; the UI ships English only (owner decision 2026-11-30). */
 export type AppLanguage = "vi" | "en";
+/** Languages the UI has a dictionary for. Add "vi" here (and its strings) when it is needed again. */
+export type UiLanguage = "en";
 export type SlotMode = "adapter_bridge" | "userspace_wg";
 export type SlotRuntimeStatus = "stopped" | "running" | "kill_switch" | "error";
 export type LeakStatus = "unchecked" | "safe" | "leak_blocked" | "error";

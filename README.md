@@ -35,6 +35,12 @@ Design: `intent/2026-11-30-profile-first-flow.md` (what/why) and `.plan.md` (use
 
 AdsPower's Local API is paid-only. Switch the Profile screen to **Thủ công / Manual**: add a profile (name + country), press **Bật** (tunnel + exit-IP check), then copy `socks5://127.0.0.1:<port>` into the browser profile's proxy settings by hand. s-proxy cannot prove that profile uses it, so the header never says "protected" in this mode; check the IP on `ipinfo.io` after opening the profile. Removing a manual profile only unlinks its slot; its port may be reused by the next profile of the same country, so update the proxy of the removed profile in your browser.
 
+## UI stack
+
+React 19 + TypeScript with Radix Primitives (Dialog/AlertDialog, Select, Tabs, Tooltip, Toast, Switch, ToggleGroup, Progress, Collapsible), Radix Colors and Radix Icons, plain CSS files. English only for now. The UI only renders the `HubSnapshot` the Rust backend returns and invokes commands (`src/api.ts` is the single place that calls the backend). See `docs/UI.md` (components, rules, how to check a screen) and `docs/UI-port-brief.md`.
+
+Check the UI without the app: `npm run build && node dev/serve.mjs` serves the production bundle with the Tauri CSP and a fake backend at http://localhost:4173 (`?provider=adspower|manual|gologin`, `fail=1`, `empty=1`, `setup=0`; `window.__csp` lists CSP violations, `window.__log` the invoked commands).
+
 ## Build & Verify Commands
 
 - **Rust Unit Tests**: `cargo test --manifest-path src-tauri/Cargo.toml`

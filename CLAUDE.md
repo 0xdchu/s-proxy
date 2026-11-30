@@ -33,8 +33,8 @@ A Tauri 2 tray-first app that turns Surfshark VPN into local SOCKS5/HTTP proxy e
 - CSS styling, copy-to-clipboard formatting (`socks5://127.0.0.1:port`), labels, README and SPEC prose.
 
 ## Rules
-- Keep all networking, VPN detection, WireGuard lifecycle, and GoLogin API calls in Rust (`src-tauri`); Vanilla TS only renders `HubSnapshot` and invokes commands.
-- No React, Vue, Next.js, Tailwind, state libraries, SQLite, or telemetry. A new dependency is a question, not a decision.
+- Keep all networking, VPN detection, WireGuard lifecycle, and GoLogin API calls in Rust (`src-tauri`); The UI (React 19 + TS) only renders `HubSnapshot` and invokes commands.
+- UI stack (owner decision 2026-11-30, `intent/2026-11-30-react-radix-ui.md`): React 19, Radix Primitives, Radix Colors/Icons, plain CSS files. No Vue, Next.js, Tailwind, UI kits other than Radix, state libraries (Redux/Zustand/Jotai...; React context + `useReducer` only), SQLite, or telemetry. A new dependency beyond that stack is a question, not a decision. Never loosen the CSP (`style-src 'self'`) to fit a library.
 - Never silently change default port ranges (`10800..10899`), bind address (`127.0.0.1` only by default), or fail-closed leak rules. Flag it and ask.
 - Never commit `.conf`, `.key`, `.ovpn`, or GoLogin tokens. This grep must stay at 0 hits: `git grep -iE "PrivateKey\s*=|gl_eyJ|Bearer eyJ"`
 - Git: account `0xdchu`, author `0xdchu <211609259+0xdchu@users.noreply.github.com>`. One branch per change, merged to `main` only when asked.

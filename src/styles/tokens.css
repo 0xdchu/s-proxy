@@ -1,0 +1,61 @@
+/* Radix Colors (light scales) + the app's own tokens. Brand accent stays the logo blue. */
+@import "@radix-ui/colors/slate.css";
+@import "@radix-ui/colors/green.css";
+@import "@radix-ui/colors/amber.css";
+@import "@radix-ui/colors/red.css";
+
+:root {
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+
+  /* brand */
+  --accent: #2563eb; /* the logo blue; white on it is 5.2:1 */
+  --accent-hover: #1d4fd0;
+  --accent-active: #1a44b8;
+  --accent-soft: #ebf2ff;
+  --accent-text: #1d4fd0;
+
+  /* surfaces & text */
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --surface-2: var(--slate-2);
+  --surface-3: var(--slate-3);
+  --rail-bg: var(--slate-2);
+  --border: var(--slate-6);
+  --border-subtle: var(--slate-4);
+  --text: var(--slate-12);
+  --text-2: var(--slate-11); /* >= 4.5:1 on white */
+
+  /* semantic: text-on-white uses the 11 steps (AA); badges on a tint use the 12 steps (see ui.css) */
+  --ok: var(--green-9);
+  --ok-bg: var(--green-3);
+  --ok-text: var(--green-11);
+  --warn: var(--amber-9);
+  --warn-bg: var(--amber-3);
+  --warn-text: var(--amber-11);
+  --danger: var(--red-9);
+  --danger-bg: var(--red-3);
+  --danger-text: var(--red-11);
+
+  /* scale */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-md: 14px;
+  --text-lg: 16px;
+  --text-xl: 20px;
+  --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.08);
+  --shadow-lg: 0 12px 32px rgba(16, 24, 40, 0.16), 0 2px 6px rgba(16, 24, 40, 0.08);
+  --focus-ring: 0 0 0 2px #fff, 0 0 0 4px var(--accent);
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --rail-width: 76px;
+}

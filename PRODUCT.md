@@ -30,7 +30,7 @@ Runs on the operator's own machine next to the AdsPower app (Local API on 127.0.
 - Fail-closed: never egress via host Wi-Fi/Ethernet; DNS resolves through the tunnel; bind 127.0.0.1; ports 10800..10899.
 - All networking and provider calls live in Rust; the frontend only renders `HubSnapshot` and invokes commands. No UI framework, no state library, no new dependencies.
 - Technical screens (slots, catalog, providers, status, settings) are kept under "Nâng cao".
-- Vietnamese and English UI (English is the default product language).
+- English-only UI for now (owner decision 2026-11-30: Vietnamese removed, to be added back when needed).
 - WebRTC/DNS inside the browser profile are controlled by the antidetect browser, not by s-proxy.
 - Undecided: confirm-on-quit when profiles are running; Intel Mac build; app notarization.
 
