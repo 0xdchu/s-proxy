@@ -42,7 +42,12 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis", "msi", "app", "dmg"],
+    "targets": [
+      "nsis",
+      "msi",
+      "app",
+      "dmg"
+    ],
     "publisher": "Donnie Chu",
     "copyright": "Copyright (c) 2026 Donnie Chu. All rights reserved.",
     "category": "Utility",
@@ -64,6 +69,9 @@
         "compression": "none",
         "installMode": "currentUser"
       }
+    },
+    "macOS": {
+      "signingIdentity": "-"
     }
   }
 }
