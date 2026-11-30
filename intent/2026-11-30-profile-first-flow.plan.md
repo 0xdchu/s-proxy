@@ -210,6 +210,7 @@ stateDiagram-v2
 5. Không xác định được IP nhà mạng: **không** coi là an toàn im lặng; chỉ báo `⚠ chưa xác minh được` và vẫn cho Bật nếu IP ra khác dải riêng/loopback (quyết định rủi ro ghi ở §7).
 6. Bind `127.0.0.1`, dải `10800..10899`, DNS qua tunnel: không đổi; không thêm dependency.
 7. Không in/log WireGuard key, AdsPower key, token.
+9. **Bằng chứng profile dùng tunnel là PHÁT HIỆN sau khi mở, không phải chặn trước.** Docs AdsPower không có API đọc lại proxy đã gán. Sau `open_profile`, luồng yêu cầu một kết nối MỚI tới cổng proxy cục bộ trong 25 s (baseline lấy ngay trước khi mở); không thấy thì đóng profile, dừng tunnel, báo `proxy_not_used` (hoặc `close_failed` + "Không an toàn" nếu đóng không được). **Cửa sổ rủi ro còn lại:** một profile bị `proxyid` riêng của AdsPower ghi đè có thể duyệt web bằng tuyến đó tối đa ~25 s trước khi bị đóng. Chủ sản phẩm phải kiểm chứng điều này trên AdsPower thật (xem Proof). Provider không mở được profile (GoLogin) không có bằng chứng nào: luôn hiện "Chưa xác minh", không bao giờ "Được bảo vệ".
 8. Docs AdsPower **không nói** đổi proxy khi profile đang mở có hiệu lực ngay hay không => luôn đảm bảo profile **đã đóng** trước `user/update`, rồi mới mở. Profile người dùng đang tự mở sẵn: UI cảnh báo "sẽ đóng và mở lại" trước khi chạy.
 
 ## 5. Danh sách file theo thứ tự thực thi
@@ -234,6 +235,8 @@ Bản vá `fix/browser-onboarding` (chưa commit) là tạm: T6 thay thế phầ
 | Mở profile khi IP chưa an toàn | Test `FakeEnv`: leak => không có lời gọi `assign`/`open` trong log gọi; reviewer kiểm §4.1 |
 | Slot `running` mồ côi sau lỗi | Test: lỗi ở mỗi bước 3/4/5 => log có `stop_tunnel` |
 | Race: bấm Bật hai lần, hoặc Tắt khi đang `preparing` | Test: `start_profile` khi `preparing` trả lỗi "đang chạy"; `cancel` giữa các bước |
+| Ứng dụng khác kết nối vào cổng của Slot vừa được adopt làm bằng chứng "có lưu lượng" giả | Chỉ adopt Slot đang dừng; baseline lấy ngay trước khi mở. Rủi ro còn lại nhỏ, chấp nhận và ghi chú |
+| Bằng chứng lưu lượng là phát hiện sau, cửa sổ ≤25 s | §4.9; chủ sản phẩm kiểm chứng trên AdsPower thật với profile có `proxyid` riêng |
 | Hai profile cùng chọn một Slot / cùng port | Test chọn Slot: không adopt Slot đã liên kết; `validate_slots` bắt trùng port |
 | AdsPower đã gán `proxyid` sẵn làm lệnh cập nhật không ghi đè | Owner-only (§7); nếu sau khi `assign` đọc lại không khớp thì báo lỗi, không mở |
 | Fingerprint bị ghi đè bởi `user/update` | Giữ payload chỉ `user_id`+`user_proxy_config`; owner so fingerprint trước/sau |

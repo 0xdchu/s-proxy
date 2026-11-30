@@ -9,9 +9,12 @@ use crate::browser_profiles::{
     close_profile_blocking, open_profile_blocking, profile_is_open_blocking,
     provider_preflight_blocking, update_profile_proxy_blocking, BrowserCredentials, BrowserProvider,
 };
-use crate::gologin::{check_slot_egress_blocking, detect_host_isp_ip_with_interface_blocking, LeakStatus};
+use crate::gologin::{
+    check_slot_egress_blocking, detect_host_isp_ip_with_interface_blocking, EgressCheckResult, LeakStatus,
+};
 use crate::profile_flow::{
-    apply_start_result, apply_stop_result, begin_run, build_country_options, choose_slot, request_cancel,
+    apply_start_result, apply_stop_result, begin_run, build_country_options, choose_slot, reconcile_dead_tunnel,
+    request_cancel, should_close_browser,
     resolve_server, run_key, run_start, run_stop, step_position, CountryOption, EgressInfo, ErrorKind,
     FlowEnv, FlowError, FlowStep, RunState, ServerCandidate, SlotChoice, SlotInfo, Tunnel, Verify,
 };
@@ -173,13 +176,18 @@ pub fn build_profile_views(core: &HubCore) -> ProfileViews {
             // one that is still starting has proven nothing yet.
             if state == RunState::On {
                 active_count += 1;
-                if exit.as_ref().is_some_and(|e| !e.isp_known) {
+                // No ISP measurement, or a provider we cannot open (so nothing proved the browser
+                // uses the tunnel): never present this as fully protected.
+                if exit.as_ref().is_some_and(|e| !e.isp_known) || !can_open {
                     unverified = true;
                 }
             }
             if state == RunState::Error && unsafe_reason.is_none() {
                 if let Some(e) = &error {
-                    if matches!(e.kind, ErrorKind::IpLeak | ErrorKind::TunnelFailed) {
+                    if matches!(
+                        e.kind,
+                        ErrorKind::IpLeak | ErrorKind::TunnelFailed | ErrorKind::CloseFailed | ErrorKind::ProxyNotUsed
+                    ) {
                         unsafe_reason = Some(format!("{}: {}", p.name, e.detail));
                     }
                 }
@@ -219,7 +227,7 @@ pub fn build_profile_views(core: &HubCore) -> ProfileViews {
         Some(reason) => ProtectionView { level: ProtectionLevel::Unsafe, reason, active_count },
         None if active_count > 0 && unverified => ProtectionView {
             level: ProtectionLevel::Unverified,
-            reason: "isp_ip_unknown".to_string(),
+            reason: if can_open { "isp_ip_unknown" } else { "profile_not_proven" }.to_string(),
             active_count,
         },
         None if active_count > 0 => {
@@ -369,6 +377,27 @@ pub fn ensure_slot_for_profile(
 // Real environment for the orchestrator
 // ---------------------------------------------------------------------------
 
+/// Map the raw egress probe to a verdict. `isp_known` is true only for a FRESH host-ISP
+/// measurement; a cached one is comparison-only and must not make the check look conclusive.
+pub fn verdict_from(egress: EgressCheckResult, isp_known: bool) -> Verify {
+    let info = EgressInfo {
+        exit_ip: egress.exit_ip.clone(),
+        country: egress.country.clone(),
+        city: egress.city.clone(),
+        latency_ms: egress.latency_ms,
+        isp_known,
+    };
+    match egress.leak_status {
+        LeakStatus::Safe => Verify::Safe(info),
+        LeakStatus::LeakBlocked => Verify::Leak(info),
+        LeakStatus::Error | LeakStatus::Unchecked => Verify::Failed(if egress.error_message.is_empty() {
+            "Could not read the exit IP through the tunnel".to_string()
+        } else {
+            egress.error_message
+        }),
+    }
+}
+
 /// Connections accepted so far on the running slot listening on `port`; None if not running.
 fn slot_connections(core: &HubCore, port: u16) -> Option<u64> {
     let slot = core.persisted.slots.iter().find(|s| s.port == port)?;
@@ -385,8 +414,9 @@ pub struct RealEnv {
 }
 
 impl RealEnv {
+    /// A poisoned lock only means another task panicked: recover it so cleanup still runs.
     fn lock(&self) -> Result<std::sync::MutexGuard<'_, HubCore>, String> {
-        self.hub.lock().map_err(|_| "State lock poisoned".to_string())
+        Ok(lock_recovering(&self.hub))
     }
 }
 
@@ -404,10 +434,9 @@ impl FlowEnv for RealEnv {
     }
 
     fn report(&self, step: FlowStep) {
-        if let Ok(mut g) = self.hub.lock() {
-            if let Some(run) = g.profile_runs.get_mut(&self.key) {
-                run.step = Some(step);
-            }
+        let mut g = lock_recovering(&self.hub);
+        if let Some(run) = g.profile_runs.get_mut(&self.key) {
+            run.step = Some(step);
         }
     }
 
@@ -481,23 +510,7 @@ impl FlowEnv for RealEnv {
             }
         }
 
-        let info = EgressInfo {
-            exit_ip: egress.exit_ip.clone(),
-            country: egress.country.clone(),
-            city: egress.city.clone(),
-            latency_ms: egress.latency_ms,
-            // Only a fresh measurement counts as "known"; a cached one is comparison-only.
-            isp_known: fresh.is_some(),
-        };
-        match egress.leak_status {
-            LeakStatus::Safe => Verify::Safe(info),
-            LeakStatus::LeakBlocked => Verify::Leak(info),
-            LeakStatus::Error | LeakStatus::Unchecked => Verify::Failed(if egress.error_message.is_empty() {
-                "Could not read the exit IP through the tunnel".to_string()
-            } else {
-                egress.error_message
-            }),
-        }
+        verdict_from(egress, fresh.is_some())
     }
 
     fn traffic_baseline(&self, port: u16) -> u64 {
@@ -513,6 +526,9 @@ impl FlowEnv for RealEnv {
         const LIMIT: std::time::Duration = std::time::Duration::from_secs(25);
         let started = std::time::Instant::now();
         while started.elapsed() < LIMIT {
+            if self.cancel.load(Ordering::SeqCst) {
+                return false;
+            }
             match self.hub.lock().map(|g| slot_connections(&g, port)) {
                 Ok(Some(n)) if n > baseline => return true,
                 Ok(Some(_)) => {}
@@ -525,13 +541,12 @@ impl FlowEnv for RealEnv {
     }
 
     async fn stop_tunnel(&self, profile_id: &str) {
-        if let Ok(mut g) = self.hub.lock() {
-            let slot_id = linked_slot(&g, self.provider, profile_id).map(|s| s.id.clone());
-            if let Some(rt) = slot_id.and_then(|id| g.runtimes.get_mut(&id)) {
-                rt.stop_handles();
-                rt.status = SlotRuntimeStatus::Stopped;
-                rt.status_detail = "Stopped".to_string();
-            }
+        let mut g = lock_recovering(&self.hub);
+        let slot_id = linked_slot(&g, self.provider, profile_id).map(|s| s.id.clone());
+        if let Some(rt) = slot_id.and_then(|id| g.runtimes.get_mut(&id)) {
+            rt.stop_handles();
+            rt.status = SlotRuntimeStatus::Stopped;
+            rt.status_detail = "Stopped".to_string();
         }
     }
 
@@ -649,14 +664,7 @@ pub async fn start_profile(
         let key = run_key(provider, &profile_id);
         // A run that still says On while its tunnel is gone is really an error: let the user retry.
         if let Some(run) = guard.profile_runs.get_mut(&key) {
-            if run.state == RunState::On && !slot_running {
-                run.state = RunState::Error;
-                run.error = Some(FlowError::new(
-                    FlowStep::Tunnel,
-                    ErrorKind::TunnelFailed,
-                    "The tunnel stopped while the profile was on",
-                ));
-            }
+            reconcile_dead_tunnel(run, slot_running);
         }
         let cancel = begin_run(&mut guard.profile_runs, &key).map_err(|e| e.detail)?;
         let env = RealEnv {
@@ -672,9 +680,15 @@ pub async fn start_profile(
     let hub_task = Arc::clone(&hub);
     tauri::async_runtime::spawn(async move {
         let (run_env, pid) = (Arc::clone(&env), profile_id);
-        let res = guarded(async move { run_start(&*run_env, &pid, &country).await }, FlowStep::Preflight).await;
+        let mut res = guarded(async move { run_start(&*run_env, &pid, &country).await }, FlowStep::Preflight).await;
         let mut g = lock_recovering(&hub_task);
         if let Some(run) = g.profile_runs.get_mut(&env.key) {
+            // A crash is attributed to the step it died in, not to the first one.
+            if let (Err(e), Some(last)) = (&mut res, run.step) {
+                if e.kind == ErrorKind::Internal {
+                    e.step = last;
+                }
+            }
             apply_start_result(run, res);
         }
     });
@@ -707,14 +721,8 @@ pub async fn stop_profile(
         if run.state == RunState::Off {
             return Ok(guard.build_snapshot());
         }
-        // A run that failed before it ever touched the browser must not close one the user
-        // opened by hand: only close when the failure happened at or after the assign step.
-        let close_browser = match (&run.state, &run.error) {
-            (RunState::Error, Some(e)) => {
-                !matches!(e.step, FlowStep::Preflight | FlowStep::Tunnel | FlowStep::VerifyIp)
-            }
-            _ => true,
-        };
+        // A run that never involved the browser must not close one the user opened by hand.
+        let close_browser = should_close_browser(run.state, run.error.as_ref());
         // On or Error: shutting down. Marked Preparing so a concurrent start is refused as Busy.
         run.state = RunState::Preparing;
         run.step = Some(FlowStep::CloseProfile);
@@ -976,6 +984,62 @@ mod tests {
         let core = core_with_one_run(RunState::On, None);
         assert_eq!(slot_connections(&core, 10801), None, "no proxy handle in this fake runtime");
         assert_eq!(slot_connections(&core, 9999), None);
+    }
+
+    fn egress(status: LeakStatus, msg: &str) -> EgressCheckResult {
+        EgressCheckResult {
+            exit_ip: "84.17.46.12".into(),
+            country: "US".into(),
+            leak_status: status,
+            error_message: msg.into(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn verdict_maps_leak_status_and_keeps_isp_known_honest() {
+        assert!(matches!(verdict_from(egress(LeakStatus::Safe, ""), true), Verify::Safe(i) if i.isp_known));
+        assert!(matches!(verdict_from(egress(LeakStatus::Safe, ""), false), Verify::Safe(i) if !i.isp_known));
+        assert!(matches!(verdict_from(egress(LeakStatus::LeakBlocked, "x"), true), Verify::Leak(_)));
+        assert!(matches!(verdict_from(egress(LeakStatus::Error, "timeout"), true), Verify::Failed(m) if m == "timeout"));
+        assert!(matches!(verdict_from(egress(LeakStatus::Unchecked, ""), true), Verify::Failed(m) if !m.is_empty()));
+    }
+
+    #[test]
+    fn a_panicking_run_becomes_an_internal_error_instead_of_hanging() {
+        let res: Result<(), FlowError> = tauri::async_runtime::block_on(guarded(
+            async { panic!("boom") },
+            FlowStep::Tunnel,
+        ));
+        let err = res.unwrap_err();
+        assert_eq!((err.kind, err.step), (ErrorKind::Internal, FlowStep::Tunnel));
+    }
+
+    #[test]
+    fn provider_that_cannot_open_is_never_shown_as_fully_protected() {
+        let known = EgressInfo { exit_ip: "84.17.46.12".into(), isp_known: true, ..Default::default() };
+        let mut core = core_with_one_run(RunState::On, Some(known));
+        core.persisted.settings.browser_provider = BrowserProvider::Gologin;
+        // slot is linked under AdsPower in the fixture; relink to GoLogin so the card finds it
+        core.persisted.slots[0].linked_profile_provider = BrowserProvider::Gologin;
+        let key = run_key(BrowserProvider::Adspower, "p1");
+        let run = core.profile_runs.remove(&key).unwrap();
+        core.profile_runs.insert(run_key(BrowserProvider::Gologin, "p1"), run);
+        let v = build_profile_views(&core);
+        assert!(matches!(v.protection.level, ProtectionLevel::Unverified));
+        assert_eq!(v.protection.reason, "profile_not_proven");
+    }
+
+    #[test]
+    fn a_failed_close_after_an_unproven_open_is_unsafe() {
+        let mut core = core_with_one_run(RunState::Error, None);
+        core.profile_runs.get_mut(&run_key(BrowserProvider::Adspower, "p1")).unwrap().error = Some(FlowError::new(
+            FlowStep::OpenProfile,
+            ErrorKind::CloseFailed,
+            "open but not using the tunnel",
+        ));
+        let v = build_profile_views(&core);
+        assert!(matches!(v.protection.level, ProtectionLevel::Unsafe));
     }
 
     #[test]

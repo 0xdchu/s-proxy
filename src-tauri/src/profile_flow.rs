@@ -312,14 +312,30 @@ pub async fn run_start<E: FlowEnv>(
             env.stop_tunnel(profile_id).await;
             return Err(cancelled_err(FlowStep::OpenProfile));
         }
-        if !env.wait_for_proxy_traffic(tunnel.port, baseline).await {
+        let used = env.wait_for_proxy_traffic(tunnel.port, baseline).await;
+        // A cancel that arrived during the wait must win even if traffic showed up meanwhile.
+        if env.cancelled() {
             let _ = env.close_profile(profile_id).await;
             env.stop_tunnel(profile_id).await;
-            return Err(FlowError::new(
-                FlowStep::OpenProfile,
-                ErrorKind::ProxyNotUsed,
-                "No traffic from the opened profile reached the tunnel; it may use another proxy or none",
-            ));
+            return Err(cancelled_err(FlowStep::OpenProfile));
+        }
+        if !used {
+            let closed = env.close_profile(profile_id).await;
+            env.stop_tunnel(profile_id).await;
+            return Err(match closed {
+                Ok(()) => FlowError::new(
+                    FlowStep::OpenProfile,
+                    ErrorKind::ProxyNotUsed,
+                    "No traffic from the opened profile reached the tunnel; it may use another proxy or none. The profile was closed",
+                ),
+                // Opened, not using our tunnel, and we could not close it: it may be browsing
+                // on another route right now. This is the loud case.
+                Err(d) => FlowError::new(
+                    FlowStep::OpenProfile,
+                    ErrorKind::CloseFailed,
+                    format!("The profile is open but not using the tunnel, and it could not be closed: {d}"),
+                ),
+            });
         }
         opened = true;
     }
@@ -494,6 +510,54 @@ pub fn apply_stop_result(run: &mut ProfileRun, res: Result<(), FlowError>) {
             run.error = Some(e);
         }
     }
+}
+
+/// Whether stopping a profile in this state should also close its browser. A run that failed
+/// before the browser was involved must never close one the user opened by hand.
+pub fn should_close_browser(state: RunState, error: Option<&FlowError>) -> bool {
+    match (state, error) {
+        (RunState::Error, Some(e)) => match e.kind {
+            // We tried to close / open / use the browser: closing again is the intent.
+            ErrorKind::AssignFailed
+            | ErrorKind::OpenFailed
+            | ErrorKind::ProxyNotUsed
+            | ErrorKind::CloseFailed => true,
+            // A crash: decided by how far the run got.
+            ErrorKind::Internal => matches!(
+                e.step,
+                FlowStep::AssignProxy | FlowStep::OpenProfile | FlowStep::CloseProfile | FlowStep::StopTunnel
+            ),
+            // Never reached (or could not talk to) the browser.
+            ErrorKind::NoCountry
+            | ErrorKind::ProviderUnreachable
+            | ErrorKind::TunnelFailed
+            | ErrorKind::IpLeak
+            | ErrorKind::IpUnverifiable
+            | ErrorKind::Busy
+            | ErrorKind::Cancelled => false,
+        },
+        _ => true,
+    }
+}
+
+/// A run that says On while its tunnel is gone is an error, so the user can retry.
+/// Returns true when it changed the run.
+pub fn reconcile_dead_tunnel(run: &mut ProfileRun, tunnel_running: bool) -> bool {
+    if run.state == RunState::On && !tunnel_running {
+        run.state = RunState::Error;
+        run.error = Some(FlowError::new(
+            FlowStep::Tunnel,
+            ErrorKind::TunnelFailed,
+            "The tunnel stopped while the profile was on",
+        ));
+        return true;
+    }
+    false
+}
+
+/// True while any profile is starting or on (used to refuse a provider switch).
+pub fn any_run_active(runs: &HashMap<String, ProfileRun>) -> bool {
+    runs.values().any(|r| matches!(r.state, RunState::Preparing | RunState::On))
 }
 
 // ---------------------------------------------------------------------------
@@ -706,10 +770,11 @@ mod tests {
             if self.fail.contains("open") { Err("code -1".into()) } else { Ok(()) }
         }
         fn traffic_baseline(&self, _port: u16) -> u64 {
-            0
+            self.push("baseline");
+            7
         }
-        async fn wait_for_proxy_traffic(&self, _port: u16, _baseline: u64) -> bool {
-            self.push("wait_traffic");
+        async fn wait_for_proxy_traffic(&self, _port: u16, baseline: u64) -> bool {
+            self.push(format!("wait_traffic(base={baseline})"));
             !self.fail.contains("traffic")
         }
         async fn close_profile(&self, _p: &str) -> Result<(), String> {
@@ -728,7 +793,7 @@ mod tests {
         let out = run_start(&f, "p1", "US").await.expect("ok");
         assert_eq!(
             core_calls(&f),
-            vec!["preflight", "tunnel(US,excl=0)", "verify(10801)", "is_open", "assign(10801)", "open", "wait_traffic"]
+            vec!["preflight", "tunnel(US,excl=0)", "verify(10801)", "is_open", "assign(10801)", "baseline", "open", "wait_traffic(base=7)"]
         );
         assert!(out.opened);
         assert_eq!(out.port, 10801);
@@ -913,7 +978,7 @@ mod tests {
         let err = run_start(&f, "p1", "US").await.unwrap_err();
         assert_eq!((err.step, err.kind), (FlowStep::OpenProfile, ErrorKind::ProxyNotUsed));
         let calls = core_calls(&f);
-        let wait = calls.iter().position(|c| c == "wait_traffic").unwrap();
+        let wait = calls.iter().position(|c| c.starts_with("wait_traffic")).unwrap();
         let close = calls.iter().rposition(|c| c == "close").expect("browser closed");
         let stop = calls.iter().rposition(|c| c == "stop_tunnel").expect("tunnel stopped");
         assert!(wait < close && close < stop);
@@ -967,6 +1032,68 @@ mod tests {
         let f = Fake::new(true, vec![]);
         run_stop(&f, "p1", false).await.expect("ok");
         assert_eq!(core_calls(&f), vec!["stop_tunnel"]);
+    }
+
+    #[tokio::test]
+    async fn proxy_not_used_and_close_failed_is_loud_close_failed() {
+        let f = Fake::new(true, vec![safe()]).failing("traffic").failing("close");
+        let err = run_start(&f, "p1", "US").await.unwrap_err();
+        assert_eq!(err.kind, ErrorKind::CloseFailed, "an open, unproven profile must not look like a plain failure");
+        assert_eq!(f.count("stop_tunnel"), 1);
+    }
+
+    #[tokio::test]
+    async fn cancel_during_the_traffic_wait_wins_over_late_traffic() {
+        let mut f = Fake::new(true, vec![safe()]);
+        f.cancel_on = Some("wait_traffic");
+        let err = run_start(&f, "p1", "US").await.unwrap_err();
+        assert_eq!(err.kind, ErrorKind::Cancelled);
+        let calls = core_calls(&f);
+        let close = calls.iter().rposition(|c| c == "close").expect("browser closed");
+        let stop = calls.iter().rposition(|c| c == "stop_tunnel").expect("tunnel stopped");
+        assert!(close < stop);
+    }
+
+    #[tokio::test]
+    async fn baseline_is_taken_right_before_open() {
+        let f = Fake::new(true, vec![safe()]);
+        run_start(&f, "p1", "US").await.expect("ok");
+        let calls = core_calls(&f);
+        let pos = |name: &str| calls.iter().position(|c| c.starts_with(name)).unwrap();
+        assert!(pos("assign") < pos("baseline") && pos("baseline") < pos("open") && pos("open") < pos("wait_traffic"));
+    }
+
+    fn err_of(kind: ErrorKind, step: FlowStep) -> FlowError {
+        FlowError::new(step, kind, "x")
+    }
+
+    #[test]
+    fn stop_closes_the_browser_only_when_the_run_involved_it() {
+        for kind in [ErrorKind::ProviderUnreachable, ErrorKind::TunnelFailed, ErrorKind::IpLeak, ErrorKind::IpUnverifiable] {
+            assert!(!should_close_browser(RunState::Error, Some(&err_of(kind, FlowStep::VerifyIp))), "{kind:?}");
+        }
+        // Could not even ask AdsPower whether the user's own browser is open: leave it alone.
+        assert!(!should_close_browser(RunState::Error, Some(&err_of(ErrorKind::ProviderUnreachable, FlowStep::AssignProxy))));
+        for kind in [ErrorKind::AssignFailed, ErrorKind::OpenFailed, ErrorKind::ProxyNotUsed, ErrorKind::CloseFailed] {
+            assert!(should_close_browser(RunState::Error, Some(&err_of(kind, FlowStep::OpenProfile))), "{kind:?}");
+        }
+        assert!(should_close_browser(RunState::Error, Some(&err_of(ErrorKind::Internal, FlowStep::OpenProfile))));
+        assert!(!should_close_browser(RunState::Error, Some(&err_of(ErrorKind::Internal, FlowStep::Tunnel))));
+        assert!(should_close_browser(RunState::On, None));
+    }
+
+    #[test]
+    fn dead_tunnel_under_an_on_run_becomes_retryable() {
+        let mut run = ProfileRun { state: RunState::On, ..ProfileRun::default() };
+        assert!(!reconcile_dead_tunnel(&mut run, true));
+        assert_eq!(run.state, RunState::On);
+        assert!(reconcile_dead_tunnel(&mut run, false));
+        assert_eq!(run.state, RunState::Error);
+        let mut runs = HashMap::new();
+        runs.insert("adspower:p1".to_string(), run);
+        assert!(!any_run_active(&runs), "an errored run is not active");
+        assert!(begin_run(&mut runs, "adspower:p1").is_ok(), "retry is allowed after reconcile");
+        assert!(any_run_active(&runs), "a starting run is active");
     }
 
     #[test]

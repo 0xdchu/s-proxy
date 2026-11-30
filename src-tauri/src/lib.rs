@@ -760,9 +760,7 @@ async fn save_settings(
     let mut guard = state.lock().map_err(|_| "State lock poisoned".to_string())?;
     let previous_browser_provider = guard.persisted.settings.browser_provider;
     if payload.browser_provider != previous_browser_provider
-        && guard.profile_runs.values().any(|r| {
-            matches!(r.state, profile_flow::RunState::Preparing | profile_flow::RunState::On)
-        })
+        && profile_flow::any_run_active(&guard.profile_runs)
     {
         return Err("Turn all profiles off before switching the browser provider".to_string());
     }
