@@ -3,6 +3,7 @@ import type { ReactElement } from "react";
 import { ConfirmProvider, Segmented, TipProvider, ToastProvider, Tabs, TabsContent, TabsList, TabsTrigger } from "../ui";
 import { HubProvider, useHub } from "./store";
 import { NavProvider, useNav, type AdvancedTab } from "./nav";
+import { SharedUiProvider } from "./shared-ui";
 import { useT } from "../i18n";
 import { ProfileScreen } from "../screens/ProfileScreen";
 import { HubScreen } from "../screens/HubScreen";
@@ -118,7 +119,9 @@ export function App() {
         <HubProvider>
           <ConfirmProvider>
             <NavProvider>
-              <Shell />
+              <SharedUiProvider>
+                <Shell />
+              </SharedUiProvider>
             </NavProvider>
           </ConfirmProvider>
         </HubProvider>

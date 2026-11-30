@@ -1,0 +1,34 @@
+import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import { detectSystemTimezoneInfo } from "../lib/tz";
+
+/** Selection state that more than one screen reads (catalog <-> quick-connect deck). Not backend state. */
+export interface SharedUi {
+  /** Timezone group the catalog filters by (defaults to the machine's own). */
+  catalogTz: string;
+  setCatalogTz: (v: string) => void;
+  /** Slot highlighted in the quick-connect deck ("" = none). */
+  deckSlotId: string;
+  setDeckSlotId: (v: string) => void;
+  /** Location chosen in the deck for the next quick-connect ("" = auto). */
+  deckLocationId: string;
+  setDeckLocationId: (v: string) => void;
+}
+
+const Ctx = createContext<SharedUi | null>(null);
+
+export function useSharedUi(): SharedUi {
+  const v = useContext(Ctx);
+  if (!v) throw new Error("useSharedUi must be used inside <SharedUiProvider>");
+  return v;
+}
+
+export function SharedUiProvider({ children }: { children: ReactNode }) {
+  const [catalogTz, setCatalogTz] = useState(() => detectSystemTimezoneInfo().tzGroup);
+  const [deckSlotId, setDeckSlotId] = useState("");
+  const [deckLocationId, setDeckLocationId] = useState("");
+  const value = useMemo(
+    () => ({ catalogTz, setCatalogTz, deckSlotId, setDeckSlotId, deckLocationId, setDeckLocationId }),
+    [catalogTz, deckSlotId, deckLocationId]
+  );
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
