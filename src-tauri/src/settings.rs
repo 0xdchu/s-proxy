@@ -1,3 +1,5 @@
+use crate::adspower::DEFAULT_ADSPOWER_API_BASE;
+use crate::browser_profiles::BrowserProvider;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::fs;
@@ -36,6 +38,9 @@ pub struct AppSettings {
     pub wg_address: String,
     pub wg_dns: String,
     pub gologin_token: String,
+    pub browser_provider: BrowserProvider,
+    pub adspower_api_base: String,
+    pub adspower_api_key: String,
     pub base_port: u16,
     pub allow_lan: bool,
     pub language: AppLanguage,
@@ -59,6 +64,9 @@ impl Default for AppSettings {
             wg_address: DEFAULT_WG_ADDRESS.to_string(),
             wg_dns: DEFAULT_WG_DNS.to_string(),
             gologin_token: String::new(),
+            browser_provider: BrowserProvider::default(),
+            adspower_api_base: DEFAULT_ADSPOWER_API_BASE.to_string(),
+            adspower_api_key: String::new(),
             base_port: DEFAULT_BASE_PORT,
             allow_lan: false,
             language: AppLanguage::En,
@@ -81,6 +89,10 @@ pub struct SettingsView {
     pub wg_dns: String,
     pub has_gologin_token: bool,
     pub gologin_token_masked: String,
+    pub browser_provider: BrowserProvider,
+    pub adspower_api_base: String,
+    pub has_adspower_api_key: bool,
+    pub adspower_api_key_masked: String,
     pub base_port: u16,
     pub allow_lan: bool,
     pub language: AppLanguage,
@@ -100,6 +112,9 @@ pub struct SettingsUpdatePayload {
     pub wg_address: String,
     pub wg_dns: String,
     pub gologin_token: Option<String>,
+    pub browser_provider: BrowserProvider,
+    pub adspower_api_base: String,
+    pub adspower_api_key: Option<String>,
     pub base_port: u16,
     pub allow_lan: bool,
     pub language: AppLanguage,
@@ -123,6 +138,9 @@ impl Default for SettingsUpdatePayload {
             wg_address: DEFAULT_WG_ADDRESS.to_string(),
             wg_dns: DEFAULT_WG_DNS.to_string(),
             gologin_token: None,
+            browser_provider: BrowserProvider::default(),
+            adspower_api_base: DEFAULT_ADSPOWER_API_BASE.to_string(),
+            adspower_api_key: None,
             base_port: DEFAULT_BASE_PORT,
             allow_lan: false,
             language: AppLanguage::En,
@@ -151,8 +169,12 @@ pub struct ProxySlotConfig {
     pub connection_name: String,
     pub pub_key: String,
     pub adapter_hint: String,
-    pub linked_gologin_profile_id: String,
-    pub linked_gologin_profile_name: String,
+    #[serde(alias = "linkedGologinProfileId")]
+    pub linked_profile_id: String,
+    #[serde(alias = "linkedGologinProfileName")]
+    pub linked_profile_name: String,
+    /// Provider the link belongs to. Old state files have none, which maps to GoLogin.
+    pub linked_profile_provider: BrowserProvider,
     pub auto_start: bool,
 }
 
@@ -170,8 +192,9 @@ impl Default for ProxySlotConfig {
             connection_name: String::new(),
             pub_key: String::new(),
             adapter_hint: String::new(),
-            linked_gologin_profile_id: String::new(),
-            linked_gologin_profile_name: String::new(),
+            linked_profile_id: String::new(),
+            linked_profile_name: String::new(),
+            linked_profile_provider: BrowserProvider::default(),
             auto_start: false,
         }
     }
@@ -232,6 +255,10 @@ impl AppSettings {
             wg_dns: self.wg_dns.clone(),
             has_gologin_token: !self.gologin_token.trim().is_empty(),
             gologin_token_masked: mask_secret(&self.gologin_token),
+            browser_provider: self.browser_provider,
+            adspower_api_base: self.adspower_api_base.clone(),
+            has_adspower_api_key: !self.adspower_api_key.trim().is_empty(),
+            adspower_api_key_masked: mask_secret(&self.adspower_api_key),
             base_port: self.base_port,
             allow_lan: self.allow_lan,
             language: self.language,
@@ -250,6 +277,8 @@ impl AppSettings {
             return Err("Base port must be between 1024 and 65000".to_string());
         }
         let validated_addr = validate_wg_address_cidr(&payload.wg_address)?;
+        // Validate everything before mutating anything, so a bad field cannot half-apply.
+        let validated_ads_base = crate::adspower::validate_api_base(&payload.adspower_api_base)?;
 
         let dns_trimmed = payload.wg_dns.trim();
         let first_dns = dns_trimmed.split(',').next().unwrap_or("").trim();
@@ -273,6 +302,15 @@ impl AppSettings {
                 self.gologin_token = trimmed.to_string();
             }
         }
+
+        if let Some(new_key) = payload.adspower_api_key {
+            let trimmed = new_key.trim();
+            if !trimmed.contains('•') {
+                self.adspower_api_key = trimmed.to_string();
+            }
+        }
+        self.adspower_api_base = validated_ads_base;
+        self.browser_provider = payload.browser_provider;
 
         self.wg_address = validated_addr;
         self.wg_dns = first_dns.to_string();
@@ -580,5 +618,43 @@ mod tests {
         assert_eq!(reloaded.settings.base_port, 10805);
         assert_eq!(reloaded.slots.len(), 1);
         let _ = fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn migrates_legacy_gologin_slot_link_and_new_settings_defaults() {
+        let legacy = r#"{
+            "settings": {"gologinToken": "gl_x"},
+            "slots": [{"id":"slot-10801","name":"A","port":10801,
+                "linkedGologinProfileId":"66f0","linkedGologinProfileName":"US Store"}]
+        }"#;
+        let state: PersistedState = serde_json::from_str(legacy).expect("legacy state loads");
+        let slot = &state.slots[0];
+        assert_eq!(slot.linked_profile_id, "66f0");
+        assert_eq!(slot.linked_profile_name, "US Store");
+        assert_eq!(slot.linked_profile_provider, BrowserProvider::Gologin);
+        assert_eq!(state.settings.browser_provider, BrowserProvider::Gologin);
+        assert_eq!(state.settings.adspower_api_base, DEFAULT_ADSPOWER_API_BASE);
+    }
+
+    #[test]
+    fn settings_update_rejects_remote_adspower_base_and_keeps_masked_key() {
+        let mut s = AppSettings {
+            adspower_api_key: "secret-key-123456".to_string(),
+            ..AppSettings::default()
+        };
+        let bad = SettingsUpdatePayload {
+            adspower_api_base: "http://evil.example:50325".to_string(),
+            ..SettingsUpdatePayload::default()
+        };
+        assert!(s.apply_update(bad).is_err());
+
+        let ok = SettingsUpdatePayload {
+            browser_provider: BrowserProvider::Adspower,
+            adspower_api_key: Some("secr••••••••3456".to_string()),
+            ..SettingsUpdatePayload::default()
+        };
+        s.apply_update(ok).expect("valid update");
+        assert_eq!(s.browser_provider, BrowserProvider::Adspower);
+        assert_eq!(s.adspower_api_key, "secret-key-123456");
     }
 }

@@ -118,6 +118,13 @@ export interface I18nStrings {
     openSurfsharkKeyPage: string;
     wgAddress: string;
     wgDns: string;
+    browserProviderSection: string;
+    browserProvider: string;
+    adspowerApiBase: string;
+    adspowerApiKey: string;
+    adspowerApiKeyPlaceholder: string;
+    adspowerHint: string;
+    unknownProxy: string;
     gologinSection: string;
     gologinToken: string;
     gologinTokenPlaceholder: string;
@@ -221,7 +228,7 @@ export const DICTIONARY: Record<AppLanguage, I18nStrings> = {
       statusTab: "Trạng thái & Bảo mật",
       surfsharkCatalog: "Máy chủ VPN",
       providersTab: "Nhà cung cấp VPN",
-      gologinSync: "Đồng bộ GoLogin",
+      gologinSync: "Đồng bộ Profile",
       settings: "Cài đặt",
     },
     header: {
@@ -250,7 +257,7 @@ export const DICTIONARY: Record<AppLanguage, I18nStrings> = {
       colEndpoint: "Cổng nội bộ (127.0.0.1:port)",
       colStatus: "Trạng thái",
       colEgress: "IP Egress / Độ trễ",
-      colGoLogin: "Profile GoLogin",
+      colGoLogin: "Profile trình duyệt",
       colActions: "Thao tác",
       copySocks5: "Chép SOCKS5",
       copyHttp: "Chép HTTP",
@@ -260,8 +267,8 @@ export const DICTIONARY: Record<AppLanguage, I18nStrings> = {
       start: "Khởi động",
       stop: "Dừng",
       delete: "Xóa",
-      sync: "Gán GoLogin",
-      selectProfilePrompt: "-- Chọn Profile GoLogin --",
+      sync: "Gán Profile",
+      selectProfilePrompt: "-- Chọn Profile --",
       adapterDiagnostics: "Chẩn đoán Card Mạng Hệ thống (Fail-Closed Chống Rò Rỉ)",
       adapterDiagnosticsDesc: "S-proxy isolates egress via IP_UNICAST_IF / IP_BOUND_IF and strictly refuses fallback to host ISP Wi-Fi/Ethernet.",
       colAdapterName: "Tên Card",
@@ -306,10 +313,10 @@ export const DICTIONARY: Record<AppLanguage, I18nStrings> = {
       allLocations: "Danh sách Máy chủ Chất lượng cao (Cùng & Cận múi giờ UTC+7..+9)",
     },
     gologin: {
-      title: "Đồng bộ Profile Trình duyệt GoLogin",
-      fetchProfiles: "Tải danh sách Profile GoLogin",
+      title: "Đồng bộ Profile Trình duyệt Antidetect",
+      fetchProfiles: "Tải danh sách Profile",
       fetching: "Đang tải...",
-      fetchHint: "Cần nhập GoLogin API Token trong mục Cài đặt trước khi tải.",
+      fetchHint: "Chọn nhà cung cấp và nhập thông tin kết nối (GoLogin token hoặc AdsPower Local API) trong Cài đặt trước khi tải.",
       colProfileName: "Tên Profile",
       colProfileId: "Mã Profile",
       colProfileOs: "HĐH",
@@ -320,7 +327,7 @@ export const DICTIONARY: Record<AppLanguage, I18nStrings> = {
       selectSlotPrompt: "-- Chọn Proxy Slot --",
       proxyModeSocks5: "SOCKS5",
       proxyModeHttp: "HTTP",
-      noProfiles: "Chưa có danh sách GoLogin. Bấm 'Tải danh sách Profile GoLogin' để nạp.",
+      noProfiles: "Chưa có danh sách profile. Bấm 'Tải danh sách Profile' để nạp.",
       directNoProxy: "Không có proxy (Trực tiếp)",
     },
     settings: {
@@ -333,6 +340,13 @@ export const DICTIONARY: Record<AppLanguage, I18nStrings> = {
       openSurfsharkKeyPage: "Lấy khóa trên Surfshark Web ↗",
       wgAddress: "Địa chỉ IP Đường hầm (Tunnel Address)",
       wgDns: "Máy chủ DNS Đường hầm",
+      browserProviderSection: "Trình duyệt Antidetect",
+      browserProvider: "Nhà cung cấp đang dùng",
+      adspowerApiBase: "AdsPower Local API",
+      adspowerApiKey: "AdsPower API Key (tùy chọn)",
+      adspowerApiKeyPlaceholder: "Chỉ cần khi AdsPower bật xác thực API",
+      adspowerHint: "Mở app AdsPower trên cùng máy này. Địa chỉ chỉ chấp nhận 127.0.0.1 hoặc localhost.",
+      unknownProxy: "Cấu hình trong trình duyệt antidetect",
       gologinSection: "Tích hợp GoLogin",
       gologinToken: "GoLogin API Token",
       gologinTokenPlaceholder: "Dán API Token GoLogin",
@@ -434,7 +448,7 @@ export const DICTIONARY: Record<AppLanguage, I18nStrings> = {
       statusTab: "Status & Security",
       surfsharkCatalog: "VPN Locations",
       providersTab: "VPN Providers",
-      gologinSync: "GoLogin Sync",
+      gologinSync: "Profile Sync",
       settings: "Settings",
     },
     header: {
@@ -463,7 +477,7 @@ export const DICTIONARY: Record<AppLanguage, I18nStrings> = {
       colEndpoint: "Dual Endpoint (127.0.0.1:port)",
       colStatus: "Status",
       colEgress: "Exit IP / Latency",
-      colGoLogin: "GoLogin Profile",
+      colGoLogin: "Browser Profile",
       colActions: "Actions",
       copySocks5: "Copy SOCKS5",
       copyHttp: "Copy HTTP",
@@ -473,8 +487,8 @@ export const DICTIONARY: Record<AppLanguage, I18nStrings> = {
       start: "Start",
       stop: "Stop",
       delete: "Delete",
-      sync: "Sync GoLogin",
-      selectProfilePrompt: "-- Select GoLogin Profile --",
+      sync: "Assign Profile",
+      selectProfilePrompt: "-- Select Profile --",
       adapterDiagnostics: "System Network Adapters (Fail-Closed Diagnostics)",
       adapterDiagnosticsDesc: "S-proxy isolates egress via IP_UNICAST_IF / IP_BOUND_IF and strictly refuses fallback to host ISP Wi-Fi/Ethernet.",
       colAdapterName: "Adapter Name",
@@ -519,10 +533,10 @@ export const DICTIONARY: Record<AppLanguage, I18nStrings> = {
       allLocations: "Curated High-Quality Locations (UTC+7 to UTC+9)",
     },
     gologin: {
-      title: "GoLogin Browser Profile Synchronization",
-      fetchProfiles: "Fetch GoLogin Profiles",
+      title: "Antidetect Browser Profile Synchronization",
+      fetchProfiles: "Fetch Profiles",
       fetching: "Fetching...",
-      fetchHint: "Requires GoLogin API Token configured in Settings tab.",
+      fetchHint: "Pick a provider and set its connection (GoLogin token or AdsPower Local API) in Settings first.",
       colProfileName: "Profile Name",
       colProfileId: "Profile ID",
       colProfileOs: "OS",
@@ -533,7 +547,7 @@ export const DICTIONARY: Record<AppLanguage, I18nStrings> = {
       selectSlotPrompt: "-- Select Proxy Slot --",
       proxyModeSocks5: "SOCKS5",
       proxyModeHttp: "HTTP",
-      noProfiles: "No GoLogin profiles found. Click 'Fetch GoLogin Profiles' to retrieve.",
+      noProfiles: "No profiles loaded. Click 'Fetch Profiles' to retrieve.",
       directNoProxy: "Direct (No Proxy)",
     },
     settings: {
@@ -546,6 +560,13 @@ export const DICTIONARY: Record<AppLanguage, I18nStrings> = {
       openSurfsharkKeyPage: "Get WireGuard Key on Surfshark Web ↗",
       wgAddress: "Tunnel Address",
       wgDns: "Tunnel DNS Server",
+      browserProviderSection: "Antidetect Browser",
+      browserProvider: "Active provider",
+      adspowerApiBase: "AdsPower Local API",
+      adspowerApiKey: "AdsPower API Key (optional)",
+      adspowerApiKeyPlaceholder: "Only needed when AdsPower API security is on",
+      adspowerHint: "Run the AdsPower app on this same machine. Only 127.0.0.1 or localhost is accepted.",
+      unknownProxy: "Configured inside the antidetect browser",
       gologinSection: "GoLogin Integration",
       gologinToken: "GoLogin API Token",
       gologinTokenPlaceholder: "Paste GoLogin API Token",

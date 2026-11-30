@@ -77,7 +77,7 @@ pub fn evaluate_leak_status(exit_ip: &str, host_isp_ip: Option<&str>) -> LeakSta
     LeakStatus::Safe
 }
 
-fn run_curl_with_config(curl_config_stdin: &str, extra_args: &[&str]) -> Result<String, String> {
+pub(crate) fn run_curl_with_config(curl_config_stdin: &str, extra_args: &[&str]) -> Result<String, String> {
     #[cfg(target_os = "windows")]
     let curl_bin = r"C:\Windows\System32\curl.exe";
     #[cfg(not(target_os = "windows"))]

@@ -5,7 +5,8 @@ import type {
   AppLanguage,
   CreateSlotPayload,
   DetectedAdapter,
-  GoLoginProfileSummary,
+  BrowserProfileSummary,
+  BrowserProvider,
   HubSnapshot,
   ProviderView,
   ProxySlotView,
@@ -1011,6 +1012,12 @@ async function fetchSnapshot(): Promise<void> {
 }
 
 function applySnapshot(newSnapshot: HubSnapshot): void {
+  if (snapshot && snapshot.settings.browserProvider !== newSnapshot.settings.browserProvider) {
+    // Profile ids belong to one provider; drop selections made against the old one.
+    for (const store of [gologinSlotSelection, gologinModeSelection, hubSlotGologinSelection]) {
+      for (const key of Object.keys(store)) delete store[key];
+    }
+  }
   snapshot = newSnapshot;
   if (newSnapshot.settings.language) {
     currentLanguage = newSnapshot.settings.language;
@@ -1110,6 +1117,9 @@ async function handleQuickSwitchLanguage(lang: AppLanguage): Promise<void> {
     wgAddress: snapshot.settings.wgAddress,
     wgDns: snapshot.settings.wgDns,
     gologinToken: null,
+    browserProvider: snapshot.settings.browserProvider,
+    adspowerApiBase: snapshot.settings.adspowerApiBase,
+    adspowerApiKey: null,
     basePort: snapshot.settings.basePort,
     allowLan: snapshot.settings.allowLan,
     language: lang,
@@ -1302,17 +1312,17 @@ async function handleCreateSlot(payload: CreateSlotPayload, switchToHub = false)
 }
 
 async function handleFetchGoLoginProfiles(): Promise<void> {
-  showToast(currentLanguage === "vi" ? "Đang tải profile từ GoLogin API..." : "Fetching GoLogin profiles...");
+  showToast(currentLanguage === "vi" ? "Đang tải danh sách profile..." : "Fetching browser profiles...");
   try {
-    const res = await invoke<HubSnapshot>("fetch_gologin_profiles");
+    const res = await invoke<HubSnapshot>("fetch_browser_profiles");
     applySnapshot(res);
     showToast(
       currentLanguage === "vi"
-        ? `Đã tải ${res.gologinProfiles.length} profiles!`
-        : `Fetched ${res.gologinProfiles.length} profiles!`
+        ? `Đã tải ${res.browserProfiles.length} profiles!`
+        : `Fetched ${res.browserProfiles.length} profiles!`
     );
   } catch (err) {
-    showToast(`GoLogin Error: ${String(err)}`);
+    showToast(`Error: ${String(err)}`);
   }
 }
 
@@ -1321,9 +1331,9 @@ async function handleAssignSlotToGoLogin(slotId: string, profileId: string, prox
     showToast(currentLanguage === "vi" ? "Vui lòng chọn slot và profile" : "Please select both slot and profile");
     return;
   }
-  showToast(currentLanguage === "vi" ? "Đang đồng bộ tới GoLogin..." : "Syncing to GoLogin profile...");
+  showToast(currentLanguage === "vi" ? "Đang gán proxy cho profile..." : "Assigning proxy to profile...");
   try {
-    const res = await invoke<HubSnapshot>("assign_slot_to_gologin", {
+    const res = await invoke<HubSnapshot>("assign_slot_to_browser_profile", {
       slotId,
       profileId,
       proxyMode,
@@ -1331,7 +1341,7 @@ async function handleAssignSlotToGoLogin(slotId: string, profileId: string, prox
     applySnapshot(res);
     showToast(currentLanguage === "vi" ? "Đồng bộ proxy thành công!" : "Proxy synchronized successfully!");
   } catch (err) {
-    showToast(`GoLogin Error: ${String(err)}`);
+    showToast(`Error: ${String(err)}`);
   }
 }
 
@@ -1563,9 +1573,9 @@ function renderHubTab(snap: HubSnapshot): string {
           .map((slot) => {
             const isRunning = slot.status === "running";
             const currentSelectedProfile =
-              hubSlotGologinSelection[slot.id] || slot.linkedGologinProfileId || "";
+              hubSlotGologinSelection[slot.id] || slot.linkedProfileId || "";
 
-            const profileOptions = snap.gologinProfiles
+            const profileOptions = snap.browserProfiles
               .map(
                 (p) =>
                   `<option value="${escapeHtml(p.id)}" ${p.id === currentSelectedProfile ? "selected" : ""}>
@@ -2973,14 +2983,16 @@ function renderGoLoginTab(snap: HubSnapshot): string {
   const strings = getStrings();
 
   const profileCards =
-    snap.gologinProfiles.length === 0
+    snap.browserProfiles.length === 0
       ? `<div class="empty-card" style="grid-column: 1 / -1;">${escapeHtml(strings.gologin.noProfiles)}</div>`
-      : snap.gologinProfiles
-          .map((prof: GoLoginProfileSummary) => {
+      : snap.browserProfiles
+          .map((prof: BrowserProfileSummary) => {
             const hasProxy = prof.proxyHost && prof.proxyPort > 0;
             const currentProxyDisplay = hasProxy
               ? `<span class="mono bold">${escapeHtml(prof.proxyMode)}://${escapeHtml(prof.proxyHost)}:${prof.proxyPort}</span>`
-              : `<span class="subtext">${escapeHtml(strings.gologin.directNoProxy)}</span>`;
+              : prof.proxyMode === "unknown"
+                ? `<span class="subtext">${escapeHtml(strings.settings.unknownProxy)}</span>`
+                : `<span class="subtext">${escapeHtml(strings.gologin.directNoProxy)}</span>`;
 
             const currentSlotVal = gologinSlotSelection[prof.id] || "";
             const currentModeVal = gologinModeSelection[prof.id] || "socks5";
@@ -3101,7 +3113,39 @@ function renderSettingsTab(snap: HubSnapshot): string {
 
           <!-- Card 2: GoLogin & Network -->
           <div class="surf-card settings-card">
-            <h3 class="card-section-title">${escapeHtml(strings.settings.gologinSection)}</h3>
+            <h3 class="card-section-title">${escapeHtml(strings.settings.browserProviderSection)}</h3>
+
+            <div class="form-group">
+              <label for="setting-browser-provider">${escapeHtml(strings.settings.browserProvider)}</label>
+              <select id="setting-browser-provider" class="select-input">
+                <option value="adspower" ${s.browserProvider === "adspower" ? "selected" : ""}>AdsPower</option>
+                <option value="gologin" ${s.browserProvider === "gologin" ? "selected" : ""}>GoLogin</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="setting-adspower-base">${escapeHtml(strings.settings.adspowerApiBase)}</label>
+              <input
+                type="text"
+                id="setting-adspower-base"
+                class="text-input mono"
+                value="${escapeHtml(s.adspowerApiBase)}"
+                placeholder="http://127.0.0.1:50325"
+              />
+              <div class="subtext">${escapeHtml(strings.settings.adspowerHint)}</div>
+            </div>
+
+            <div class="form-group">
+              <label for="setting-adspower-key">${escapeHtml(strings.settings.adspowerApiKey)}</label>
+              <input
+                type="password"
+                id="setting-adspower-key"
+                class="text-input mono"
+                placeholder="${escapeHtml(s.hasAdspowerApiKey ? s.adspowerApiKeyMasked : strings.settings.adspowerApiKeyPlaceholder)}"
+              />
+            </div>
+
+            <h3 class="card-section-title" style="margin-top: 14px;">${escapeHtml(strings.settings.gologinSection)}</h3>
 
             <div class="form-group">
               <label for="setting-gologin-token">${escapeHtml(strings.settings.gologinToken)}</label>
@@ -3271,12 +3315,12 @@ function renderSurfsharkRightDeck(snap: HubSnapshot): string {
 
   // Build the profile / slot boxes inside the middle area (matching the 3 marked boxes in the screenshot)
   let deckBoxesHtml = "";
-  if (snap.gologinProfiles.length > 0) {
-    deckBoxesHtml = snap.gologinProfiles
+  if (snap.browserProfiles.length > 0) {
+    deckBoxesHtml = snap.browserProfiles
       .map((prof) => {
         const linkedSlot = snap.slots.find(
           (s) =>
-            s.linkedGologinProfileId === prof.id ||
+            s.linkedProfileId === prof.id ||
             (prof.proxyHost === "127.0.0.1" && prof.proxyPort === s.port)
         );
         const targetSlot = linkedSlot || activeSlot;
@@ -3480,10 +3524,10 @@ function renderSurfsharkRightDeck(snap: HubSnapshot): string {
       <!-- Connectable Profile / Proxy Boxes (Middle Section) -->
       <div class="deck-profiles-header">
         <span>${
-          snap.gologinProfiles.length > 0
+          snap.browserProfiles.length > 0
             ? isVi
-              ? `GoLogin Profiles (${snap.gologinProfiles.length})`
-              : `GoLogin Profiles (${snap.gologinProfiles.length})`
+              ? `GoLogin Profiles (${snap.browserProfiles.length})`
+              : `GoLogin Profiles (${snap.browserProfiles.length})`
             : isVi
               ? `Các Khay Kết Nối Nhanh (${snap.slots.length || 3})`
               : `Quick Connect Profiles (${snap.slots.length || 3})`
@@ -3863,7 +3907,7 @@ function attachEventListeners(): void {
       if (slotId) {
         const profileId =
           hubSlotGologinSelection[slotId] ||
-          snapshot?.slots.find((s) => s.id === slotId)?.linkedGologinProfileId ||
+          snapshot?.slots.find((s) => s.id === slotId)?.linkedProfileId ||
           "";
         if (!profileId) {
           showToast(currentLanguage === "vi" ? "Chọn profile GoLogin trước khi Sync" : "Select a GoLogin profile first");
@@ -4111,11 +4155,15 @@ function attachEventListeners(): void {
       const wgAddrInput = document.getElementById("setting-wg-address") as HTMLInputElement | null;
       const wgDnsInput = document.getElementById("setting-wg-dns") as HTMLInputElement | null;
       const glTokenInput = document.getElementById("setting-gologin-token") as HTMLInputElement | null;
+      const providerInput = document.getElementById("setting-browser-provider") as HTMLSelectElement | null;
+      const adsBaseInput = document.getElementById("setting-adspower-base") as HTMLInputElement | null;
+      const adsKeyInput = document.getElementById("setting-adspower-key") as HTMLInputElement | null;
       const basePortInput = document.getElementById("setting-base-port") as HTMLInputElement | null;
       const allowLanInput = document.getElementById("setting-allow-lan") as HTMLInputElement | null;
       const langInput = document.getElementById("setting-language") as HTMLSelectElement | null;
 
       const newKey = wgKeyInput?.value.trim() ? wgKeyInput.value.trim() : null;
+      const newAdsKey = adsKeyInput?.value.trim() ? adsKeyInput.value.trim() : null;
       const newToken = glTokenInput?.value.trim() ? glTokenInput.value.trim() : null;
       const basePortVal = basePortInput?.value ? parseInt(basePortInput.value, 10) : snapshot.settings.basePort;
 
@@ -4124,6 +4172,9 @@ function attachEventListeners(): void {
         wgAddress: wgAddrInput?.value.trim() || snapshot.settings.wgAddress,
         wgDns: wgDnsInput?.value.trim() || snapshot.settings.wgDns,
         gologinToken: newToken,
+        browserProvider: (providerInput?.value as BrowserProvider) || snapshot.settings.browserProvider,
+        adspowerApiBase: adsBaseInput?.value.trim() || snapshot.settings.adspowerApiBase,
+        adspowerApiKey: newAdsKey,
         basePort: isNaN(basePortVal) ? snapshot.settings.basePort : basePortVal,
         allowLan: allowLanInput ? allowLanInput.checked : snapshot.settings.allowLan,
         language: (langInput?.value as AppLanguage) || snapshot.settings.language,
