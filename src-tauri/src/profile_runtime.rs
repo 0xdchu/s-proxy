@@ -6,7 +6,7 @@
 //! the binding), so `state.json` is unchanged. Slots are an internal detail here.
 
 use crate::browser_profiles::{
-    close_profile_blocking, open_profile_blocking, profile_is_open_blocking,
+    close_profile_blocking, open_profile_blocking, profile_is_open_blocking, BrowserProfileSummary,
     provider_preflight_blocking, update_profile_proxy_blocking, BrowserCredentials, BrowserProvider,
 };
 use crate::gologin::{
@@ -58,6 +58,9 @@ pub struct ProfileCardView {
     pub name: String,
     pub country_code: String,
     pub server_label: String,
+    /// Local proxy of this profile's slot, e.g. `socks5://127.0.0.1:10801` ("" when no slot yet).
+    pub proxy_uri: String,
+    pub port: u16,
     pub state: RunState,
     pub step: Option<FlowStep>,
     pub step_index: usize,
@@ -200,6 +203,8 @@ pub fn build_profile_views(core: &HubCore) -> ProfileViews {
                 name: p.name.clone(),
                 country_code: slot.map(|s| s.country_code.to_ascii_uppercase()).unwrap_or_default(),
                 server_label: slot.map(|s| s.location_label.clone()).unwrap_or_default(),
+                proxy_uri: slot.map(|s| format!("socks5://127.0.0.1:{}", s.port)).unwrap_or_default(),
+                port: slot.map(|s| s.port).unwrap_or(0),
                 state,
                 step,
                 step_index,
@@ -216,10 +221,12 @@ pub fn build_profile_views(core: &HubCore) -> ProfileViews {
 
     let wg_key = !core.credentials_for_provider(VpnProvider::Surfshark).0.trim().is_empty();
     let wireproxy = resolve_wireproxy_binary(&settings.wireproxy_path).is_some();
+    // Manual mode talks to nothing: there is no link that could be down.
+    let manual = provider == BrowserProvider::Manual;
     let browser = BrowserLinkView {
         provider,
-        state: core.browser_link.state,
-        message: core.browser_link.message.clone(),
+        state: if manual { LinkState::Ok } else { core.browser_link.state },
+        message: if manual { String::new() } else { core.browser_link.message.clone() },
     };
     let ready = browser.state == LinkState::Ok && wg_key && wireproxy;
 
@@ -574,6 +581,129 @@ impl FlowEnv for RealEnv {
 }
 
 // ---------------------------------------------------------------------------
+// Manual profiles (no antidetect-browser API): derived from slots
+// ---------------------------------------------------------------------------
+
+/// Manual profiles are the slots linked under the Manual provider.
+pub fn manual_profiles(core: &HubCore) -> Vec<BrowserProfileSummary> {
+    core.persisted
+        .slots
+        .iter()
+        .filter(|s| {
+            s.mode == SlotMode::UserspaceWg
+                && s.linked_profile_provider == BrowserProvider::Manual
+                && !s.linked_profile_id.is_empty()
+        })
+        .map(|s| BrowserProfileSummary {
+            id: s.linked_profile_id.clone(),
+            name: if s.linked_profile_name.is_empty() {
+                s.linked_profile_id.clone()
+            } else {
+                s.linked_profile_name.clone()
+            },
+            os: String::new(),
+            proxy_mode: "socks5".to_string(),
+            proxy_host: "127.0.0.1".to_string(),
+            proxy_port: s.port,
+        })
+        .collect()
+}
+
+fn clean_profile_name(raw: &str) -> Result<String, String> {
+    let name = raw.trim();
+    if name.is_empty() {
+        return Err("Enter a profile name".to_string());
+    }
+    if name.chars().count() > 60 || name.chars().any(|c| c.is_control()) {
+        return Err("Profile name must be 1-60 characters without control characters".to_string());
+    }
+    Ok(name.to_string())
+}
+
+fn normalize_country(raw: &str) -> Result<String, String> {
+    let c = raw.trim().to_ascii_uppercase();
+    if c.len() == 2 && c.chars().all(|ch| ch.is_ascii_alphabetic()) {
+        Ok(c)
+    } else {
+        Err("Invalid country code".to_string())
+    }
+}
+
+fn next_manual_id(core: &HubCore) -> String {
+    let max = core
+        .persisted
+        .slots
+        .iter()
+        .filter(|s| s.linked_profile_provider == BrowserProvider::Manual)
+        .filter_map(|s| s.linked_profile_id.strip_prefix('m').and_then(|n| n.parse::<u32>().ok()))
+        .max()
+        .unwrap_or(0);
+    format!("m{}", max + 1)
+}
+
+/// Add a manual profile: name + country. Reuses an idle unlinked slot of that country
+/// (your MY/CA/ID slots) or creates one. Returns the new profile id.
+pub fn add_manual_profile_core(core: &mut HubCore, name: &str, country: &str) -> Result<String, String> {
+    if core.persisted.settings.browser_provider != BrowserProvider::Manual {
+        return Err("Switch to manual mode first".to_string());
+    }
+    let name = clean_profile_name(name)?;
+    let country = normalize_country(country)?;
+    let id = next_manual_id(core);
+    // The profile must be in the list first so the slot is named after it.
+    core.browser_profiles.push(BrowserProfileSummary {
+        id: id.clone(),
+        name,
+        os: String::new(),
+        proxy_mode: "socks5".to_string(),
+        proxy_host: "127.0.0.1".to_string(),
+        proxy_port: 0,
+    });
+    if let Err(e) = ensure_slot_for_profile(core, BrowserProvider::Manual, &id, &country, &[]) {
+        core.browser_profiles.retain(|p| p.id != id);
+        return Err(e);
+    }
+    core.browser_profiles = manual_profiles(core);
+    Ok(id)
+}
+
+/// Remove a manual profile: stop nothing that is running (refuse instead), unlink its slot.
+/// The slot itself stays (Advanced still lists it).
+pub fn remove_manual_profile_core(core: &mut HubCore, profile_id: &str) -> Result<(), String> {
+    if core.persisted.settings.browser_provider != BrowserProvider::Manual {
+        return Err("Switch to manual mode first".to_string());
+    }
+    let key = run_key(BrowserProvider::Manual, profile_id);
+    if core
+        .profile_runs
+        .get(&key)
+        .is_some_and(|r| matches!(r.state, RunState::Preparing | RunState::On))
+    {
+        return Err("Turn the profile off before removing it".to_string());
+    }
+    let slot_id = core
+        .persisted
+        .slots
+        .iter()
+        .find(|s| s.linked_profile_provider == BrowserProvider::Manual && s.linked_profile_id == profile_id)
+        .map(|s| s.id.clone())
+        .ok_or_else(|| "Unknown profile".to_string())?;
+    if let Some(rt) = core.runtimes.get_mut(&slot_id) {
+        rt.stop_handles();
+        rt.status = SlotRuntimeStatus::Stopped;
+        rt.status_detail = "Stopped".to_string();
+    }
+    if let Some(slot) = core.persisted.slots.iter_mut().find(|s| s.id == slot_id) {
+        slot.linked_profile_id.clear();
+        slot.linked_profile_name.clear();
+    }
+    core.profile_runs.remove(&key);
+    core.browser_profiles = manual_profiles(core);
+    save_state_to_path(&state_file_path(), &core.persisted)?;
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
 // IPC commands
 // ---------------------------------------------------------------------------
 
@@ -745,6 +875,28 @@ pub async fn stop_profile(
     Ok(guard.build_snapshot())
 }
 
+#[tauri::command]
+pub async fn add_manual_profile(
+    name: String,
+    country_code: String,
+    state: State<'_, SharedHub>,
+) -> Result<HubSnapshot, String> {
+    let mut guard = state.lock().map_err(|_| "State lock poisoned".to_string())?;
+    add_manual_profile_core(&mut guard, &name, &country_code)?;
+    Ok(guard.build_snapshot())
+}
+
+#[tauri::command]
+pub async fn remove_manual_profile(
+    profile_id: String,
+    state: State<'_, SharedHub>,
+) -> Result<HubSnapshot, String> {
+    check_ids(&profile_id)?;
+    let mut guard = state.lock().map_err(|_| "State lock poisoned".to_string())?;
+    remove_manual_profile_core(&mut guard, &profile_id)?;
+    Ok(guard.build_snapshot())
+}
+
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
@@ -752,7 +904,6 @@ pub async fn stop_profile(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::browser_profiles::BrowserProfileSummary;
     use crate::profile_flow::ProfileRun;
     use crate::settings::PersistedState;
     use crate::surfshark::LocationType;
@@ -1040,6 +1191,108 @@ mod tests {
         ));
         let v = build_profile_views(&core);
         assert!(matches!(v.protection.level, ProtectionLevel::Unsafe));
+    }
+
+    fn manual_core(slots: Vec<ProxySlotConfig>) -> HubCore {
+        let mut core = core_with(
+            vec![loc("my-a", "MY", "Malaysia", 3), loc("ca-a", "CA", "Canada", 9), loc("us-a", "US", "United States", 5)],
+            slots,
+        );
+        core.persisted.settings.browser_provider = BrowserProvider::Manual;
+        core.browser_profiles.clear();
+        core
+    }
+
+    #[test]
+    fn manual_profile_adopts_an_idle_slot_and_is_listed() {
+        let _home = isolated_home();
+        let my = wg_slot("slot-10801", 10801, "MY", "my-a", "", BrowserProvider::Gologin);
+        let mut core = manual_core(vec![my]);
+        let id = add_manual_profile_core(&mut core, "  Shop MY  ", "my").expect("added");
+        assert_eq!(id, "m1");
+        assert_eq!(core.persisted.slots.len(), 1, "the idle MY slot was reused, none created");
+        assert_eq!(core.persisted.slots[0].linked_profile_provider, BrowserProvider::Manual);
+        assert_eq!(core.browser_profiles.len(), 1);
+        assert_eq!(core.browser_profiles[0].name, "Shop MY");
+        assert_eq!(core.browser_profiles[0].proxy_port, 10801);
+    }
+
+    #[test]
+    fn manual_profile_ids_are_distinct_and_cards_carry_the_proxy_uri() {
+        let _home = isolated_home();
+        let mut core = manual_core(vec![]);
+        let a = add_manual_profile_core(&mut core, "A", "US").unwrap();
+        let b = add_manual_profile_core(&mut core, "B", "CA").unwrap();
+        assert_eq!((a.as_str(), b.as_str()), ("m1", "m2"));
+        let v = build_profile_views(&core);
+        assert_eq!(v.profiles.len(), 2);
+        assert!(v.profiles[0].proxy_uri.starts_with("socks5://127.0.0.1:10"));
+        assert_eq!(v.profiles[0].country_code, "US");
+        assert_ne!(v.profiles[0].port, v.profiles[1].port);
+        assert_eq!(v.setup.browser.state, LinkState::Ok, "manual mode has no link that can be down");
+    }
+
+    #[test]
+    fn manual_profile_rejects_bad_input_and_needs_manual_mode() {
+        let _home = isolated_home();
+        let mut core = manual_core(vec![]);
+        assert!(add_manual_profile_core(&mut core, "   ", "US").is_err());
+        assert!(add_manual_profile_core(&mut core, "x\ny", "US").is_err());
+        assert!(add_manual_profile_core(&mut core, &"a".repeat(61), "US").is_err());
+        assert!(add_manual_profile_core(&mut core, "ok", "USA").is_err());
+        assert!(add_manual_profile_core(&mut core, "ok", "ZZ").is_err(), "no server for that country");
+        assert!(core.browser_profiles.is_empty(), "a failed add leaves no half-created profile");
+        assert!(core.persisted.slots.is_empty());
+        core.persisted.settings.browser_provider = BrowserProvider::Adspower;
+        assert!(add_manual_profile_core(&mut core, "ok", "US").is_err());
+    }
+
+    #[test]
+    fn removing_a_manual_profile_unlinks_the_slot_but_refuses_while_on() {
+        let _home = isolated_home();
+        let mut core = manual_core(vec![]);
+        let id = add_manual_profile_core(&mut core, "A", "US").unwrap();
+        let key = run_key(BrowserProvider::Manual, &id);
+        core.profile_runs.insert(key.clone(), ProfileRun { state: RunState::On, ..ProfileRun::default() });
+        assert!(remove_manual_profile_core(&mut core, &id).is_err(), "turn it off first");
+        core.profile_runs.get_mut(&key).unwrap().state = RunState::Off;
+        remove_manual_profile_core(&mut core, &id).expect("removed");
+        assert!(core.browser_profiles.is_empty());
+        assert_eq!(core.persisted.slots.len(), 1, "the slot stays for Advanced");
+        assert!(core.persisted.slots[0].linked_profile_id.is_empty());
+        assert!(remove_manual_profile_core(&mut core, &id).is_err(), "already gone");
+    }
+
+    #[test]
+    fn manual_list_ignores_slots_linked_under_other_providers() {
+        let ads = wg_slot("slot-10801", 10801, "MY", "my-a", "k1", BrowserProvider::Adspower);
+        let manual = ProxySlotConfig {
+            linked_profile_name: "Mine".into(),
+            ..wg_slot("slot-10802", 10802, "CA", "ca-a", "m1", BrowserProvider::Manual)
+        };
+        let core = manual_core(vec![ads, manual]);
+        let list = manual_profiles(&core);
+        assert_eq!(list.len(), 1);
+        assert_eq!((list[0].id.as_str(), list[0].name.as_str()), ("m1", "Mine"));
+    }
+
+    #[test]
+    fn manual_mode_is_never_shown_as_fully_protected() {
+        let _home = isolated_home();
+        let mut core = manual_core(vec![]);
+        let id = add_manual_profile_core(&mut core, "A", "US").unwrap();
+        let slot_id = core.persisted.slots[0].id.clone();
+        core.runtimes.insert(slot_id, running_runtime());
+        let known = EgressInfo { exit_ip: "84.17.46.12".into(), isp_known: true, ..Default::default() };
+        core.profile_runs.insert(
+            run_key(BrowserProvider::Manual, &id),
+            ProfileRun { state: RunState::On, exit: Some(known), ..ProfileRun::default() },
+        );
+        let v = build_profile_views(&core);
+        assert_eq!(v.profiles[0].state, RunState::On);
+        assert!(matches!(v.protection.level, ProtectionLevel::Unverified));
+        assert_eq!(v.protection.reason, "profile_not_proven");
+        assert!(!v.profiles[0].can_open_auto);
     }
 
     #[test]

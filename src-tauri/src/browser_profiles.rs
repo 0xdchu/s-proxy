@@ -16,6 +16,9 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "snake_case")]
 pub enum BrowserProvider {
     Adspower,
+    /// No antidetect-browser API at all (e.g. AdsPower plan without Local API): the owner
+    /// pastes the local proxy into the profile by hand. Profiles are derived from slots.
+    Manual,
     // Must stay last: `other` makes an unknown provider name (e.g. written by a
     // newer build) fall back to GoLogin instead of failing the whole state file.
     #[default]
@@ -28,6 +31,7 @@ impl BrowserProvider {
         match self {
             BrowserProvider::Gologin => "GoLogin",
             BrowserProvider::Adspower => "AdsPower",
+            BrowserProvider::Manual => "Manual",
         }
     }
 
@@ -77,6 +81,8 @@ pub fn fetch_profiles_blocking(creds: &BrowserCredentials) -> Result<Vec<Browser
         BrowserProvider::Adspower => {
             fetch_adspower_profiles_blocking(&creds.adspower_api_base, &creds.adspower_api_key)
         }
+        // Manual profiles live in the slots, not behind an API: the caller derives them.
+        BrowserProvider::Manual => Ok(Vec::new()),
     }
 }
 
@@ -99,10 +105,13 @@ pub fn update_profile_proxy_blocking(
             host,
             port,
         ),
+        // Nothing to push: the owner pastes the proxy into the browser profile by hand.
+        BrowserProvider::Manual => Ok(()),
     }
 }
 
 const GOLOGIN_NO_AUTO_OPEN: &str = "GoLogin profiles cannot be opened automatically";
+const MANUAL_NO_AUTO_OPEN: &str = "Manual profiles are opened by hand in the browser";
 
 /// Cheap "can we talk to the provider" check. AdsPower pings `/status`;
 /// GoLogin only needs a token (no network call).
@@ -118,12 +127,14 @@ pub fn provider_preflight_blocking(creds: &BrowserCredentials) -> Result<(), Str
         BrowserProvider::Adspower => {
             adspower_status_blocking(&creds.adspower_api_base, &creds.adspower_api_key)
         }
+        BrowserProvider::Manual => Ok(()),
     }
 }
 
 pub fn open_profile_blocking(creds: &BrowserCredentials, profile_id: &str) -> Result<(), String> {
     match creds.provider {
         BrowserProvider::Gologin => Err(GOLOGIN_NO_AUTO_OPEN.to_string()),
+        BrowserProvider::Manual => Err(MANUAL_NO_AUTO_OPEN.to_string()),
         BrowserProvider::Adspower => open_adspower_browser_blocking(
             &creds.adspower_api_base,
             &creds.adspower_api_key,
@@ -135,6 +146,7 @@ pub fn open_profile_blocking(creds: &BrowserCredentials, profile_id: &str) -> Re
 pub fn close_profile_blocking(creds: &BrowserCredentials, profile_id: &str) -> Result<(), String> {
     match creds.provider {
         BrowserProvider::Gologin => Err(GOLOGIN_NO_AUTO_OPEN.to_string()),
+        BrowserProvider::Manual => Err(MANUAL_NO_AUTO_OPEN.to_string()),
         BrowserProvider::Adspower => close_adspower_browser_blocking(
             &creds.adspower_api_base,
             &creds.adspower_api_key,
@@ -149,6 +161,7 @@ pub fn profile_is_open_blocking(
 ) -> Result<bool, String> {
     match creds.provider {
         BrowserProvider::Gologin => Err(GOLOGIN_NO_AUTO_OPEN.to_string()),
+        BrowserProvider::Manual => Err(MANUAL_NO_AUTO_OPEN.to_string()),
         BrowserProvider::Adspower => adspower_browser_active_blocking(
             &creds.adspower_api_base,
             &creds.adspower_api_key,
@@ -188,5 +201,23 @@ mod tests {
         assert!(provider_preflight_blocking(&creds).is_ok());
         let empty = BrowserCredentials { gologin_token: "  ".to_string(), ..creds };
         assert!(provider_preflight_blocking(&empty).is_err());
+    }
+
+    #[test]
+    fn manual_provider_talks_to_nothing_and_cannot_open() {
+        let creds = BrowserCredentials {
+            provider: BrowserProvider::Manual,
+            gologin_token: String::new(),
+            adspower_api_base: String::new(),
+            adspower_api_key: String::new(),
+        };
+        assert!(!BrowserProvider::Manual.can_open_auto());
+        assert_eq!(serde_json::to_string(&BrowserProvider::Manual).unwrap(), "\"manual\"");
+        assert_eq!(provider_preflight_blocking(&creds), Ok(()));
+        assert_eq!(update_profile_proxy_blocking(&creds, "m1", "socks5", "127.0.0.1", 10801), Ok(()));
+        assert!(open_profile_blocking(&creds, "m1").is_err());
+        assert!(close_profile_blocking(&creds, "m1").is_err());
+        assert!(profile_is_open_blocking(&creds, "m1").is_err());
+        assert_eq!(fetch_profiles_blocking(&creds), Ok(Vec::new()));
     }
 }

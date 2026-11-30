@@ -168,7 +168,7 @@ impl HubCore {
             load_cached_provider_locations(VpnProvider::Mullvad),
         );
         let adapters = detect_windows_adapters();
-        Self {
+        let mut core = Self {
             persisted,
             adapters,
             locations,
@@ -178,7 +178,12 @@ impl HubCore {
             runtimes: HashMap::new(),
             profile_runs: HashMap::new(),
             browser_link: profile_runtime::BrowserLink::default(),
+        };
+        // Manual profiles need no API: they are known as soon as the state is loaded.
+        if core.persisted.settings.browser_provider == browser_profiles::BrowserProvider::Manual {
+            core.browser_profiles = profile_runtime::manual_profiles(&core);
         }
+        core
     }
 
     pub fn provider_locations(&self, provider: VpnProvider) -> Vec<SurfsharkLocation> {
@@ -769,6 +774,9 @@ async fn save_settings(
         // Profiles from the old provider must not be offered to the new one.
         guard.browser_profiles.clear();
         guard.browser_link = profile_runtime::BrowserLink::default();
+        if guard.persisted.settings.browser_provider == browser_profiles::BrowserProvider::Manual {
+            guard.browser_profiles = profile_runtime::manual_profiles(&guard);
+        }
     }
     let (sk, sa, sd) = (
         guard.persisted.settings.wg_private_key.clone(),
@@ -1350,7 +1358,12 @@ fn browser_credentials(settings: &settings::AppSettings) -> BrowserCredentials {
 async fn fetch_browser_profiles(state: State<'_, SharedHub>) -> Result<HubSnapshot, String> {
     let hub = Arc::clone(&state);
     let creds = {
-        let guard = hub.lock().map_err(|_| "State lock poisoned".to_string())?;
+        let mut guard = hub.lock().map_err(|_| "State lock poisoned".to_string())?;
+        if guard.persisted.settings.browser_provider == browser_profiles::BrowserProvider::Manual {
+            // No API: the list is derived from the slots, nothing to fetch.
+            guard.browser_profiles = profile_runtime::manual_profiles(&guard);
+            return Ok(guard.build_snapshot());
+        }
         browser_credentials(&guard.persisted.settings)
     };
     let provider = creds.provider;
@@ -1619,6 +1632,8 @@ pub fn run() {
             fetch_browser_profiles,
             assign_slot_to_browser_profile,
             profile_runtime::set_profile_country,
+            profile_runtime::add_manual_profile,
+            profile_runtime::remove_manual_profile,
             profile_runtime::start_profile,
             profile_runtime::stop_profile,
             install_wireproxy
