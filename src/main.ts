@@ -1,6 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { DICTIONARY, type I18nStrings } from "./strings";
+import {
+  attachProfilesEvents,
+  renderProfilesTab,
+  stopProfilesPolling,
+  type AdvancedTab,
+  type ProfilesCtx,
+} from "./profiles";
 import type {
   AppLanguage,
   CreateSlotPayload,
@@ -161,7 +168,9 @@ function detectSystemTimezoneInfo(): {
 // State
 let snapshot: HubSnapshot | null = null;
 let currentLanguage: AppLanguage = "en";
-let activeTab: "hub" | "status" | "catalog" | "providers" | "gologin" | "settings" = "hub";
+let activeTab: "profiles" | AdvancedTab = "profiles";
+// The "Nâng cao" entry reopens the last technical tab that was shown.
+let lastAdvancedTab: AdvancedTab = "hub";
 
 // Catalog filter state (defaults to host machine's current timezone)
 let catalogSearchQuery = "";
@@ -1523,43 +1532,19 @@ function renderSidebarRail(): string {
       </div>
 
       <nav class="sidebar-nav">
-        <button type="button" class="nav-btn tab-btn ${activeTab === "hub" ? "active" : ""}" data-tab="hub" title="${escapeHtml(strings.tabs.proxyHub)}">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+        <button type="button" class="nav-btn nav-btn-labeled tab-btn ${activeTab === "profiles" ? "active" : ""}" data-tab="profiles" ${activeTab === "profiles" ? 'aria-current="page"' : ""}>
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+            <circle cx="12" cy="7" r="4"/>
           </svg>
+          <span class="nav-label">${escapeHtml(strings.tabs.profiles)}</span>
         </button>
-        <button type="button" class="nav-btn tab-btn ${activeTab === "status" ? "active" : ""}" data-tab="status" title="${escapeHtml(strings.tabs.statusTab)}">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
-          </svg>
-        </button>
-        <button type="button" class="nav-btn tab-btn ${activeTab === "catalog" ? "active" : ""}" data-tab="catalog" title="${escapeHtml(strings.tabs.surfsharkCatalog)}">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="10"/>
-            <line x1="2" y1="12" x2="22" y2="12"/>
-            <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
-          </svg>
-        </button>
-        <button type="button" class="nav-btn tab-btn ${activeTab === "providers" ? "active" : ""}" data-tab="providers" title="${escapeHtml(strings.tabs.providersTab)}">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <polygon points="12 2 2 7 12 12 22 7 12 2"/>
-            <polyline points="2 17 12 22 22 17"/>
-            <polyline points="2 12 12 17 22 12"/>
-          </svg>
-        </button>
-        <button type="button" class="nav-btn tab-btn ${activeTab === "gologin" ? "active" : ""}" data-tab="gologin" title="${escapeHtml(strings.tabs.gologinSync)}">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="2" y="3" width="20" height="14" rx="2" ry="2"/>
-            <line x1="2" y1="9" x2="22" y2="9"/>
-            <line x1="6" y1="6" x2="6.01" y2="6"/>
-            <line x1="10" y1="6" x2="10.01" y2="6"/>
-          </svg>
-        </button>
-        <button type="button" class="nav-btn tab-btn ${activeTab === "settings" ? "active" : ""}" data-tab="settings" title="${escapeHtml(strings.tabs.settings)}">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <button type="button" class="nav-btn nav-btn-labeled tab-btn ${activeTab !== "profiles" ? "active" : ""}" data-tab="advanced" ${activeTab !== "profiles" ? 'aria-current="page"' : ""}>
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="3"/>
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>
           </svg>
+          <span class="nav-label">${escapeHtml(strings.tabs.advanced)}</span>
         </button>
       </nav>
 
@@ -3732,7 +3717,14 @@ function render(): void {
   }
 
   let panelContent = "";
+  if (activeTab !== "profiles") {
+    lastAdvancedTab = activeTab;
+    stopProfilesPolling();
+  }
   switch (activeTab) {
+    case "profiles":
+      panelContent = renderProfilesTab(snapshot, makeProfilesCtx());
+      break;
     case "hub":
       panelContent = renderHubTab(snapshot);
       break;
@@ -3754,6 +3746,9 @@ function render(): void {
   }
 
   const showRightDeck = activeTab === "hub";
+  if (activeTab !== "profiles") {
+    panelContent = renderAdvancedTabs() + panelContent;
+  }
 
   app.innerHTML = `
     <div class="app-shell">
@@ -3770,6 +3765,54 @@ function render(): void {
   `;
 
   attachEventListeners();
+  if (activeTab === "profiles") {
+    attachProfilesEvents(makeProfilesCtx());
+  }
+}
+
+// Horizontal strip with the technical screens, shown above them under "Nâng cao".
+function renderAdvancedTabs(): string {
+  const strings = getStrings();
+  const tabs: Array<[AdvancedTab, string]> = [
+    ["hub", strings.tabs.proxyHub],
+    ["status", strings.tabs.statusTab],
+    ["catalog", strings.tabs.surfsharkCatalog],
+    ["providers", strings.tabs.providersTab],
+    ["gologin", strings.tabs.gologinSync],
+    ["settings", strings.tabs.settings],
+  ];
+  return `<nav class="pf-advtabs" aria-label="${escapeHtml(strings.tabs.advanced)}">${tabs
+    .map(
+      ([id, label]) =>
+        `<button type="button" class="pf-advtab tab-btn" data-tab="${id}" ${
+          activeTab === id ? 'aria-current="page"' : ""
+        }>${escapeHtml(label)}</button>`
+    )
+    .join("")}</nav>`;
+}
+
+function makeProfilesCtx(): ProfilesCtx {
+  return {
+    getSnapshot: () => snapshot,
+    applySnapshot,
+    setSnapshot: (snap) => {
+      snapshot = snap;
+    },
+    render,
+    showToast,
+    lang: currentLanguage,
+    strings: getStrings(),
+    openUrl: (url) => {
+      void openUrl(url);
+    },
+    refreshProfiles: handleFetchGoLoginProfiles,
+    isRefreshing: () => profilesFetch.status === "loading",
+    installWireproxy: handleInstallWireproxy,
+    goAdvanced: (tab) => {
+      activeTab = tab;
+      render();
+    },
+  };
 }
 
 function attachEventListeners(): void {
@@ -3786,7 +3829,8 @@ function attachEventListeners(): void {
   // Tab switching in sidebar rail
   document.querySelectorAll<HTMLButtonElement>(".tab-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
-      const tab = btn.getAttribute("data-tab") as typeof activeTab;
+      const raw = btn.getAttribute("data-tab");
+      const tab = (raw === "advanced" ? lastAdvancedTab : raw) as typeof activeTab | null;
       if (tab) {
         activeTab = tab;
         render();
