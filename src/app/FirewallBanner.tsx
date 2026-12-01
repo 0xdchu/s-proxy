@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ExclamationTriangleIcon, InfoCircledIcon } from "@radix-ui/react-icons";
 import { openExternal } from "../api";
+import type { FirewallGuardView, GuardProblem } from "../types";
 import { Button, Card, Dot, useToast } from "../ui";
 import { useT } from "../i18n";
 import { useFirewallGuard } from "./firewallGuard";
@@ -27,7 +28,7 @@ export function FirewallBanner() {
   const toast = useToast();
   const [hidden, setHidden] = useState(dismissedBefore);
 
-  if (!view || view.level === "not_applicable") return null;
+  if (!view) return null;
 
   const guide = () => openExternal(FIREWALL_GUIDE_URL).catch((err) => toast(String(err), "error"));
   const again = (
@@ -36,10 +37,18 @@ export function FirewallBanner() {
     </Button>
   );
 
-  // "Not set up yet" is a quiet hint for someone who never used the block, but a problem for someone
-  // whose block was active before and has now disappeared.
-  const problems = view.level === "not_configured" && optedIn ? (["block_rule_missing"] as const) : view.problems;
-  const isProblem = view.level === "problem" || (view.level === "not_configured" && optedIn);
+  // A quiet hint for someone who never used the block; a problem for someone who did (a block rule was
+  // seen here before) and whose LuLu, rule or AdsPower folder has now disappeared.
+  const lostWhenRelied: Partial<Record<FirewallGuardView["level"], GuardProblem>> = {
+    not_configured: "block_rule_missing",
+    not_installed: "lulu_missing",
+    not_applicable: "kernel_folder_missing",
+  };
+  const lost = optedIn ? lostWhenRelied[view.level] : undefined;
+  const problems: readonly GuardProblem[] = lost ? [lost] : view.problems;
+  const isProblem = view.level === "problem" || lost !== undefined;
+
+  if (view.level === "not_applicable" && !isProblem) return null;
 
   if (isProblem) {
     return (

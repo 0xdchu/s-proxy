@@ -80,6 +80,7 @@
           unknown: { level: "unknown", problems: [], kernelDir: "" },
           not_installed: { level: "not_installed", problems: [], kernelDir: "" },
           na: { level: "not_applicable", problems: [], kernelDir: "" },
+          problem_overrides: { level: "problem", problems: ["allow_rule_overrides"], kernelDir },
         };
         return views[g] || views.active;
       }

@@ -15,6 +15,9 @@ Owner request (2026-12-01): warn when LuLu is not running. The LuLu guide (`docs
 ## Levels
 `active`, `problem` (the user set the block up, something is definitely wrong; listed), `unknown` (a file could not be read: never shown as active), `not_configured`, `not_installed`, `not_applicable`. The UI remembers (localStorage) that the guard was `active` once; after that a vanished block rule is shown as a problem instead of the hint.
 
+## Known limits
+Fast user switching (LuLu allows every flow for a different console user), LuLu failing open on a process it cannot inspect, and options the guard does not model. A symlinked home or folder is resolved to the real path first (LuLu compares real paths). The "user relies on the block" memory is localStorage (set when the guard has reported `active` or `problem`, i.e. a block rule existed); it is lost when the storage is cleared. After it is set, a vanished rule, LuLu or kernel folder is a problem, not a hint.
+
 ## Honesty rules
 - It reads LuLu's configuration. It is NOT a live test: "active" means the configuration looks right to this check, using conservative rules (any Allow rule that could apply counts against it). It does not model every LuLu option, and LuLu's "Allow DNS traffic" (on by default) lets the resolver's DNS through for a blocked program. The wording says so and the guide's test (a profile with no proxy must not load pages) stays the proof.
 - It never changes the protection level or the header pill, and never claims "protected".

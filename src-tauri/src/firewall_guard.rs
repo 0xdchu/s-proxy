@@ -87,6 +87,12 @@ pub struct RuleInfo {
     pub tree: bool,
     /// Tied to a process id or an expiry: not permanent.
     pub temporary: bool,
+    /// LuLu finds a program's own rules by this key (its signing identifier, or its path if unsigned),
+    /// not by the path stored in the rule.
+    pub key: String,
+    /// The address is a plain string. A regex, glob or CIDR address is matched differently (a regex
+    /// "localhost" also matches "localhost.evil.com").
+    pub addr_exact: bool,
     pub addr: String,
     pub port: String,
 }
@@ -131,17 +137,28 @@ fn directory_prefix(path: &str) -> Option<&str> {
     }
 }
 
+/// The AdsPower browser's signing identifier is `com.adspower.SunBrowser` (and helpers below it).
+fn looks_like_the_kernel_key(key: &str) -> bool {
+    key.to_ascii_lowercase().contains("sunbrowser")
+}
+
 /// Could this enabled Allow rule apply to a process in the kernel folder, and win or tie with the block?
-fn allow_can_override(r: &RuleInfo, kernel_slash: &str) -> bool {
+/// `folder_keys` are the keys of rules whose path is inside the folder (the program's identity as LuLu sees it).
+fn allow_can_override(r: &RuleInfo, kernel_slash: &str, folder_keys: &[&str]) -> bool {
     if r.block || r.disabled {
         return false;
     }
-    // Loopback-only is what we want anyway.
-    if is_loopback_addr(&r.addr) {
+    // Loopback-only is what we want anyway, but only as a plain address: regexes are unanchored.
+    if r.addr_exact && is_loopback_addr(&r.addr) {
         return false;
     }
     // A program (or directory rule) inside the folder: its own rule wins a tie, a specific one wins outright.
     if r.path.starts_with(kernel_slash) {
+        return true;
+    }
+    // LuLu looks a program's own rules up by key, not by path: an Allow stored under the browser's key
+    // (for example from an older install path) still applies to the current kernel.
+    if !r.key.is_empty() && (looks_like_the_kernel_key(&r.key) || folder_keys.contains(&r.key.as_str())) {
         return true;
     }
     // A global rule is considered first; the directory block wins unless the rule is more specific.
@@ -152,8 +169,9 @@ fn allow_can_override(r: &RuleInfo, kernel_slash: &str) -> bool {
     if directory_prefix(&r.path).is_some_and(|d| kernel_slash.starts_with(d)) {
         return true;
     }
-    // "Process + kids" on AdsPower itself reaches the browser it starts.
-    r.tree && r.path.to_ascii_lowercase().contains("adspower")
+    // "Process + kids" applies to every program started by `path`, however it is named: an automation
+    // script, Terminal or a renamed AdsPower all reach the browser they start. Cannot tell which, so any counts.
+    r.tree
 }
 
 /// Pure: decide the level from what was observed.
@@ -219,7 +237,12 @@ pub fn evaluate(i: &GuardInputs) -> FirewallGuardView {
             GuardProblem::BlockRuleTemporary
         });
     }
-    if rules.iter().any(|r| allow_can_override(r, &kernel_slash)) {
+    let folder_keys: Vec<&str> = rules
+        .iter()
+        .filter(|r| r.path.starts_with(&kernel_slash) && !r.key.is_empty())
+        .map(|r| r.key.as_str())
+        .collect();
+    if rules.iter().any(|r| allow_can_override(r, &kernel_slash, &folder_keys)) {
         problems.push(GuardProblem::AllowRuleOverrides);
     }
 
@@ -280,12 +303,16 @@ pub fn parse_rules(root: &Value) -> Option<Vec<RuleInfo>> {
         let tree = get("scope").and_then(as_i64) == Some(2);
         // A pid or an expiry makes the rule temporary.
         let temporary = get("pid").is_some_and(is_set) || get("expiration").is_some_and(is_set);
+        // EndpointTypeExact = 0 (consts.h); a missing value is treated as not exact (the safe side).
+        let addr_exact = get("isEndpointAddrRegex").and_then(as_i64) == Some(0);
         out.push(RuleInfo {
             path: text("path"),
             block: action == 0,
             disabled,
             tree,
             temporary,
+            key: text("key"),
+            addr_exact,
             addr: text("endpointAddr"),
             port: text("endpointPort"),
         });
@@ -359,7 +386,9 @@ fn extension_running() -> bool {
 
 #[cfg(target_os = "macos")]
 pub fn observe(home: &Path) -> GuardInputs {
-    let kernel = kernel_dir_for(home);
+    // LuLu sees the real path of a process, so resolve a symlinked home or folder the same way.
+    let plain = kernel_dir_for(home);
+    let kernel = plain.canonicalize().unwrap_or(plain);
     GuardInputs {
         installed: Path::new(LULU_APP).exists() || home.join("Applications/LuLu.app").exists(),
         extension_running: extension_running(),
@@ -405,6 +434,8 @@ mod tests {
             disabled: false,
             tree: false,
             temporary: false,
+            key: String::new(),
+            addr_exact: true,
             addr: "*".into(),
             port: "*".into(),
         }
@@ -528,10 +559,22 @@ mod tests {
         global_addr.addr = "1.2.3.4".into();
         let mut tree = rule("/Applications/AdsPower Global.app", false);
         tree.tree = true;
+        // "Process + kids" on ANY program reaches what it starts (Terminal, a script, a renamed AdsPower).
+        let mut tree_terminal = rule("/Applications/Terminal.app", false);
+        tree_terminal.tree = true;
+        let mut tree_python = rule("/usr/bin/python3", false);
+        tree_python.tree = true;
+        // Item rules are found by KEY: an Allow with an old path but the browser's key still applies.
+        let mut old_path_same_key = rule("/Users/u/Old/SunBrowser", false);
+        old_path_same_key.key = "com.adspower.SunBrowser".into();
+        // A regex "localhost" is unanchored: it also matches localhost.evil.com.
+        let mut regex_loopback = rule(&format!("{KERNEL}/z"), false);
+        regex_loopback.addr = "localhost".into();
+        regex_loopback.addr_exact = false;
         let mut specific_in_folder = rule(&format!("{KERNEL}/x"), false);
         specific_in_folder.addr = "1.2.3.4".into();
         specific_in_folder.port = "443".into();
-        for r in [in_folder, dir_in_folder, parent_dir, global_specific, global_addr, tree, specific_in_folder] {
+        for r in [in_folder, dir_in_folder, parent_dir, global_specific, global_addr, tree, tree_terminal, tree_python, old_path_same_key, regex_loopback, specific_in_folder] {
             let v = evaluate(&with_rules(vec![block_rule(), r.clone()]));
             assert_eq!((v.level, v.problems.clone()), (GuardLevel::Problem, vec![GuardProblem::AllowRuleOverrides]), "{r:?}");
         }
@@ -546,11 +589,31 @@ mod tests {
         let outside = rule("/Applications/AdsPower Global.app", false);
         let global_any = rule("*", false); // considered first; the directory block still wins
         let other_dir = rule("/Users/u/Documents/*", false);
-        let mut tree_other = rule("/Applications/Terminal.app", false);
-        tree_other.tree = true;
         let unrelated_block = rule("/Applications/Foo.app", true);
-        let v = evaluate(&with_rules(vec![block_rule(), lo, off, outside, global_any, other_dir, tree_other, unrelated_block]));
+        let v = evaluate(&with_rules(vec![block_rule(), lo, off, outside, global_any, other_dir, unrelated_block]));
         assert_eq!((v.level, v.problems), (GuardLevel::Active, vec![]));
+    }
+
+    #[test]
+    fn a_rule_keyed_like_a_program_inside_the_folder_counts_even_with_another_path() {
+        // The key of a rule that lives inside the folder is the program's identity for LuLu.
+        let mut inside = rule(&format!("{KERNEL}/chrome_158/Helper"), true);
+        inside.key = "com.vendor.helper".into();
+        let mut elsewhere = rule("/somewhere/else/Helper", false);
+        elsewhere.key = "com.vendor.helper".into();
+        let v = evaluate(&with_rules(vec![block_rule(), inside, elsewhere]));
+        assert_eq!((v.level, v.problems), (GuardLevel::Problem, vec![GuardProblem::AllowRuleOverrides]));
+        // An unrelated key is harmless.
+        let mut other = rule("/somewhere/else/Other", false);
+        other.key = "com.vendor.other".into();
+        assert_eq!(evaluate(&with_rules(vec![block_rule(), other])).level, GuardLevel::Active);
+    }
+
+    #[test]
+    fn a_plain_loopback_address_is_harmless_but_not_a_regex() {
+        let mut plain = rule(&format!("{KERNEL}/x"), false);
+        plain.addr = "127.0.0.1".into();
+        assert_eq!(evaluate(&with_rules(vec![block_rule(), plain])).level, GuardLevel::Active);
     }
 
     #[test]
@@ -623,13 +686,42 @@ mod tests {
         let v = rules_archive("/x/y/*", 0, None, "*", "*", Some(0), None, false);
         assert_eq!(
             parse_rules(&v),
-            Some(vec![RuleInfo { path: "/x/y/*".into(), block: true, disabled: false, tree: false, temporary: false, addr: "*".into(), port: "*".into() }])
+            Some(vec![RuleInfo { path: "/x/y/*".into(), block: true, disabled: false, tree: false, temporary: false, key: String::new(), addr_exact: false, addr: "*".into(), port: "*".into() }])
         );
         let v = rules_archive("/x/app", 1, Some(1), "1.2.3.4", "443", Some(2), None, false);
         let r = &parse_rules(&v).unwrap()[0];
         assert_eq!((r.block, r.disabled, r.tree, r.addr.as_str(), r.port.as_str()), (false, true, true, "1.2.3.4", "443"));
         assert_eq!(parse_rules(&Value::String("not a plist".into())), None);
         assert_eq!(parse_rules(&dict(vec![("a", s("b"))])), None, "no $objects");
+    }
+
+    #[test]
+    fn parses_the_key_and_whether_the_address_is_a_plain_string() {
+        // 0 $null, 1 path, 2 addr, 3 port, 4 action, 5 key, 6 address type, 7 the rule
+        let rule_with = |ty: i64| {
+            archive(vec![
+                s("$null"),
+                s("/x/app"),
+                s("127.0.0.1"),
+                s("*"),
+                int(1),
+                s("com.vendor.app"),
+                int(ty),
+                dict(vec![
+                    ("path", uid(1)),
+                    ("endpointAddr", uid(2)),
+                    ("endpointPort", uid(3)),
+                    ("action", uid(4)),
+                    ("key", uid(5)),
+                    ("isEndpointAddrRegex", uid(6)),
+                ]),
+            ])
+        };
+        let r = &parse_rules(&rule_with(0)).unwrap()[0];
+        assert_eq!((r.key.as_str(), r.addr_exact), ("com.vendor.app", true));
+        for ty in [1, 2, 3] {
+            assert!(!parse_rules(&rule_with(ty)).unwrap()[0].addr_exact, "type {ty} (regex/CIDR/glob) is not a plain address");
+        }
     }
 
     #[test]

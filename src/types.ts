@@ -287,8 +287,10 @@ export type GuardProblem =
   | "block_rule_disabled"
   | "block_rule_temporary"
   | "allow_rule_overrides"
-  /** Never sent by the backend: shown when a block rule that was once active has disappeared. */
-  | "block_rule_missing";
+  /** Never sent by the backend: shown instead of a quiet hint when the user relied on the block before. */
+  | "block_rule_missing"
+  | "lulu_missing"
+  | "kernel_folder_missing";
 export interface FirewallGuardView {
   level: GuardLevel;
   problems: GuardProblem[];

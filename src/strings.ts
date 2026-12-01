@@ -8,7 +8,9 @@ type GuardProblemKey =
   | "block_rule_disabled"
   | "block_rule_temporary"
   | "allow_rule_overrides"
-  | "block_rule_missing";
+  | "block_rule_missing"
+  | "lulu_missing"
+  | "kernel_folder_missing";
 
 export interface I18nStrings {
   tabs: {
@@ -371,8 +373,10 @@ export const DICTIONARY: Record<UiLanguage, I18nStrings> = {
         block_rule_disabled: "The block rule for the AdsPower browser folder is switched off in LuLu.",
         block_rule_temporary: "The block rule for the AdsPower browser folder is temporary and will expire. Add it again as permanent.",
         allow_rule_overrides:
-          "An Allow rule that can apply to the AdsPower browser (inside its folder, a parent folder, a global rule with a specific address or port, or AdsPower plus the programs it starts) overrides the block. Delete it in LuLu, Rules.",
+          "An Allow rule that can apply to the AdsPower browser overrides the block: one for a program inside its folder or stored under its name, a parent folder, a global rule with a specific address or port, or any \"process + kids\" rule. Delete it in LuLu, Rules.",
         block_rule_missing: "The block rule for the AdsPower browser folder is gone from LuLu. Add it again as the guide shows.",
+        lulu_missing: "LuLu was in use here before but is not installed any more. Without it nothing blocks the AdsPower browser from the internet.",
+        kernel_folder_missing: "The AdsPower browser folder was not found any more (AdsPower moved or removed). A block rule on the old folder no longer covers the new one.",
       },
       howToFix: "How to fix",
       checkAgain: "Check again",

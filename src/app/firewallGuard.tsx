@@ -7,7 +7,7 @@ interface GuardValue {
   view: FirewallGuardView | null;
   /** True only while a check the user asked for runs (background checks never flip UI labels). */
   checking: boolean;
-  /** The guard reported "active" at least once on this Mac: the user does use the hard block. */
+  /** The guard reported "active" or "problem" at least once here: a block rule existed, so the user relies on the hard block. */
   optedIn: boolean;
   recheck: (manual?: boolean) => void;
 }
@@ -34,9 +34,10 @@ export function useFirewallGuard(): GuardValue {
 
 /**
  * One read-only check shared by every screen: on start, every 15 s while the window is visible,
- * and when it regains focus. A failed call is shown as "unknown", never as "active". Once the
- * guard has reported "active" we remember it (localStorage), so a block rule that later vanishes
- * is shown as a problem instead of the quiet "not set up yet" hint.
+ * and when it regains focus. A failed call is shown as "unknown", never as "active". Once a block
+ * rule has been seen we remember it (localStorage), so LuLu, the rule or the AdsPower folder later
+ * vanishing is shown as a problem instead of a quiet, dismissible hint. (Clearing the browser
+ * storage forgets this; the state is not kept in state.json on purpose.)
  */
 export function FirewallGuardProvider({ children }: { children: ReactNode }) {
   const [view, setView] = useState<FirewallGuardView | null>(null);
@@ -51,7 +52,8 @@ export function FirewallGuardProvider({ children }: { children: ReactNode }) {
     firewallGuardStatus()
       .then((v) => {
         setView(v);
-        if (v.level === "active") {
+        // "problem" only exists when a covering block rule was found, so it also proves the user set it up.
+        if (v.level === "active" || v.level === "problem") {
           try {
             window.localStorage.setItem(OPTED_IN_KEY, "1");
           } catch {
