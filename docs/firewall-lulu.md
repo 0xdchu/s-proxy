@@ -4,7 +4,7 @@ s-proxy verifies the tunnel **before** a profile opens, but it cannot *force* th
 
 This guide uses **LuLu** (free, open source, Objective-See). Little Snitch can do the same with its own rules; it is not covered here.
 
-> Evidence level: written from LuLu's published source (GitHub `objective-see/LuLu`, `master`, read 2026-12-01) and from the AdsPower files on the author's Mac. LuLu was **not installed or run** while writing this, so button labels may differ slightly by LuLu version. Step 6 is a test you must run; do not trust the setup until it passes.
+> Evidence level: first written from LuLu's published source (GitHub `objective-see/LuLu`, `master`, read 2026-12-01), then **run on the author's Mac on 2026-12-01** (macOS 27.3, LuLu 4.6.0, AdsPower Global kernel `chrome_158`). Results: a profile with no proxy could not load any page (`ERR_INVALID_HANDLE`); a profile using s-proxy's `socks5://127.0.0.1:<port>` loaded pages, and its browser held only loopback connections (62 to the s-proxy port, none elsewhere). WebRTC was **not** confirmed at the time of writing. Step 6 is still a test you must run on your own Mac; do not trust the setup until it passes.
 
 ## What the source says (why these rules work)
 
@@ -16,6 +16,8 @@ This guide uses **LuLu** (free, open source, Objective-See). Little Snitch can d
 ## 1. Install LuLu
 
 Download from https://objective-see.org/products/lulu.html (or `brew install --cask lulu`). Open it and approve the system extension: System Settings > Privacy & Security > allow the LuLu extension, and enable the LuLu network filter when macOS asks. Turn on "start at login" in LuLu's preferences. If macOS did not approve the extension, LuLu protects nothing.
+
+**There are two separate approvals**, and the second is easy to miss: (a) the system extension (System Settings > Privacy & Security), and (b) the prompt **"LuLu would like to filter network content"**. Until (b) is allowed, nothing is filtered even though the LuLu menu says "LuLu: enabled" (that label is LuLu's own switch, not proof). If a block test passes traffic, look for (b): System Settings > Login Items & Extensions > Network Extensions, or quit and reopen LuLu to make the prompt appear again. On the author's Mac the test below passed traffic until (b) was allowed, and blocked it right after.
 
 ## 2. Preferences
 
@@ -31,7 +33,7 @@ On the author's Mac (AdsPower Global):
 ~/Library/Application Support/adspower_global/cwd_global/chrome_157/chromedriver.app
 ```
 
-Network connections come from `SunBrowser Helper` (the Chromium network process) inside `SunBrowser.app`, not from the main executable. The `157` changes when AdsPower updates its kernel, so block the parent folder:
+Network connections come from `SunBrowser Helper` (the Chromium network process) inside `SunBrowser.app`, not from the main executable. The version number changes when AdsPower updates its kernel (it went from `chrome_157` to `chrome_158` while this guide was being tested), so block the parent folder:
 
 ```
 /Users/<your-user>/Library/Application Support/adspower_global/cwd_global/*
@@ -59,14 +61,25 @@ Add two **Allow** rules for the same path, remote port `*`: address `127.0.0.1`,
 
 ## 6. Test it (required)
 
-1. **Direct profile must fail.** In AdsPower create a throwaway profile with *no proxy* and open it. Any website (try https://ipinfo.io) must fail to load (connection error or endless spinner), and LuLu's log shows blocked connections from SunBrowser. If the page loads, the rule is **not** working: stop and fix it.
+1. **Direct profile must fail.** In AdsPower create a throwaway profile with *no proxy* and open it. Any website (try https://ipinfo.io) must fail to load. The error Chrome shows when LuLu cuts the connection is **`ERR_INVALID_HANDLE`**. If the page loads, the rule is **not** working: stop and fix it (see the two approvals above).
+   - `ERR_PROXY_CONNECTION_FAILED` is a different thing: the profile *has* a proxy and nothing answers there. Either s-proxy's tunnel for that port is not on, or the profile points to a proxy that is not on this Mac (a remote proxy is blocked too, silently, by design).
 2. **Profile via s-proxy must work.** Turn on a profile in s-proxy (or paste its SOCKS5 `127.0.0.1:<port>` into AdsPower). https://ipinfo.io must load and show the Surfshark country.
 3. **WebRTC.** Open https://browserleaks.com/webrtc in that profile: no public IP of your ISP (VNPT) may appear.
 4. Repeat test 1 after every AdsPower update.
 
+## What LuLu will and will not ask
+
+- With "Allow installed" on (the default), programs that were installed **before** LuLu, such as an older `wireproxy`, are allowed automatically and LuLu does not ask. A program installed after LuLu (a fresh s-proxy) makes LuLu ask: choose **Allow** for `s-proxy` and `wireproxy`, or the tunnel cannot reach Surfshark.
+- LuLu never asks about the AdsPower kernel folder: the block rule matches first. If an alert about `SunBrowser` does appear, the rule is not matching; do not click Allow.
+- A browser connection to a remote proxy or any website is cut without a prompt. That is the point.
+
+## How to test the rule without an AdsPower account
+
+The browser kernel's launcher refuses to run outside AdsPower (exit 255), and a copied system `curl` is killed by macOS (exit 137), so neither tests anything. Compile a tiny program that tries one TCP connect, put it in a temporary subfolder of `cwd_global`, run it, then delete the folder: connecting to `127.0.0.1` must succeed and connecting to an internet IP must fail (`Bad file descriptor`). Compare with a normal process (for example `python3`) that must still connect. Do not conclude anything from a run that exits without output.
+
 ## What this does not cover
 
-- Only this Mac, and only while LuLu runs with its extension approved. If LuLu is quit or the extension is disabled, nothing is blocked.
+- Only this Mac, and only while LuLu runs with its extension **and** network filter approved. If LuLu is quit, disabled (menu "Disable"), or the filter permission is revoked, nothing is blocked. Before running real profiles, repeat test 1.
 - `AdsPower Global.app` itself is left unblocked (it needs the internet for its account and API); it does not browse the web for profiles.
 - Other browsers, and other apps on the Mac, are not affected.
 - "Allow localhost" lets the browser reach any local service, not just s-proxy's ports.
