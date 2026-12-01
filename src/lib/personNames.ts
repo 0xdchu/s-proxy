@@ -497,7 +497,7 @@ const CULTURES: Record<string, Culture> = {
     kind: "gf",
     m: L("Tshering, Karma, Sonam, Pema, Kinga, Jigme, Ugyen, Tenzin"),
     f: L("Dechen, Choden, Tashi, Yeshey, Kezang, Lhamo, Sangay, Pema"),
-    s: [...P("Zangpo/Zangmo, Wangchuk/Wangmo, Penjor/Pelden, Gyeltshen/Dema"), ...L("Dorji, Namgay, Lhendup, Tobgay")],
+    s: [...P("Zangpo/Zangmo, Wangchuk/Wangmo, Penjor/Pelden, Gyeltshen/Dema, Lhendup/Yangzom, Tobgay/Pelzom"), ...L("Dorji, Namgay")],
   },
   // ---------- East Asia (family name first) ----------
   jp: {
@@ -646,7 +646,7 @@ const COUNTRY_CULTURES: Record<string, Mix> = {
   AZ: one("az"), BA: [["bs", 5], ["sr", 3], ["hr", 2]], BD: one("bn"), BE: [["nl_be", 6], ["fr_be", 4]], BG: one("bg"),
   BN: one("ms"), BO: one("es2"), BR: one("br"), BS: one("en"), BT: one("bt"), BZ: [["en", 1], ["es1", 1]],
   CA: [["en", 7], ["fr", 3]], CH: [["ch", 12], ["fr", 5], ["it", 2]], CL: one("es2"), CO: one("es2"), CR: one("es2"),
-  CY: [["cy", 8], ["tr", 2]], CZ: one("cs"), DE: one("de"), DK: one("da"), DZ: one("mag"), EC: one("es2"), EE: one("et"),
+  CY: one("cy"), CZ: one("cs"), DE: one("de"), DK: one("da"), DZ: one("mag"), EC: one("es2"), EE: one("et"),
   EG: one("eg"), ES: one("es2"), FI: one("fi"), FR: one("fr"), GB: one("en"), GE: one("ka"), GH: one("gh"),
   GL: [["kl", 9], ["da", 1]], GR: one("el"), HK: one("hk"), HR: one("hr"), HU: one("hu"), ID: one("id"),
   IE: one("ie"), IL: one("he"), IM: one("im"), IN: [["in_n", 5], ["in_s", 3], ["in_e", 2]], IS: one("is"), IT: one("it"), JP: one("jp"),
@@ -737,8 +737,10 @@ export function suggestNames(countryCode: string, count = 3, opts: SuggestOption
   for (let attempt = 0; attempt < count * 40 && out.length < count; attempt++) {
     const culture = pickCulture(COUNTRY_CULTURES[code], rng);
     const parts = build(culture, rng() < 0.5 ? "m" : "f", rng);
-    // "Thomas Thomas", "Hassan Hassan Hassan": two components that are the same word read as a mistake.
-    if (new Set(parts.map((x) => x.toLowerCase())).size !== parts.length) continue;
+    // "Thomas Thomas", "Aye Aye Aye": a word that shows up in two different components reads as a
+    // mistake. A repeat inside one component (the Burmese given name "Moe Moe") is fine.
+    const words = parts.flatMap((x) => [...new Set(x.toLowerCase().split(" "))]);
+    if (new Set(words).size !== words.length) continue;
     const name = parts.join(" ");
     const key = name.toLowerCase();
     if (seen.has(key)) continue;

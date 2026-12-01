@@ -43,6 +43,8 @@ export function AddForm({
 
   // New suggestions when the country changes or Shuffle is pressed; not on every keystroke.
   const [round, setRound] = useState(0);
+  // The chip the user clicked (null once they type). Only that name is dropped on a country change.
+  const [picked, setPicked] = useState<string | null>(null);
   const suggestions = useMemo(
     () => (country ? suggestNames(country, 3, { exclude: existingNames }) : []),
     // existingNames is read when the set is drawn; a profile being added closes the form anyway.
@@ -63,10 +65,12 @@ export function AddForm({
   // A name that came from the old country's chips must not follow the user to a new country.
   // Anything the user typed themselves is left alone.
   const changeCountry = (next: string) => {
-    if (next !== country && name !== "" && suggestions.includes(name)) onName("");
+    if (next !== country && picked !== null && name === picked) onName("");
+    if (next !== country) setPicked(null);
     onCountry(next);
   };
   const pickSuggestion = (value: string) => {
+    setPicked(value);
     onName(value);
     inputRef.current?.focus();
   };
@@ -96,7 +100,10 @@ export function AddForm({
             aria-label={t.addNameLabel}
             placeholder={country ? t.addNamePlaceholder : t.addNameNeedsCountry}
             value={name}
-            onChange={(e) => onName(e.target.value)}
+            onChange={(e) => {
+              setPicked(null);
+              onName(e.target.value);
+            }}
           />
         </div>
         {suggestions.length > 0 ? (

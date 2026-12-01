@@ -13,7 +13,7 @@ Each profile is one fake-but-plausible account that sits on one country IP. A na
 - Data = the 100 countries in Surfshark's own catalog (`Surfshark.app/Contents/Resources/clusters.json`, read on 2026-12-01), grouped into naming cultures. Pure frontend, no Rust or IPC change, no new dependency.
 
 ## Naming rules encoded (per culture, not per person)
-Order (given-family or family-given), two-surname systems (Spain/LatAm, Portugal/Brazil, Philippines), patronymics (Iceland, Mongolia, Ukraine), "bin/binti" and "a/l, a/p" (Malay, Malaysian Indian), gender-inflected surnames (Polish, Czech/Slovak, Bulgarian, Greek, Baltic, Azeri, Macedonian, Icelandic), Vietnamese family-middle-given, Arabic given+father+family. Multi-ethnic countries (CH, BE, LU, SG, MY, ZA, NG, IN, CY...) mix their cultures.
+Order (given-family or family-given), two-surname systems (Spain/LatAm, Portugal/Brazil, Philippines), patronymics (Iceland, Mongolia, Ukraine), "bin/binti" and "a/l, a/p" (Malay, Malaysian Indian), gender-inflected surnames (Polish, Czech/Slovak, Bulgarian, Greek, Baltic, Azeri, Macedonian, Icelandic), Vietnamese family-middle-given, Arabic given+father+family. Multi-ethnic countries (CH, BE, LU, SG, MY, ZA, NG, IN, BA...) mix their cultures. Cyprus has Greek Cypriot names only (no verified Turkish-Cypriot data).
 
 ## Out of scope
 Real people's names, email/phone generation, a name for an AdsPower profile (AdsPower names stay as AdsPower has them), localisation of the UI.

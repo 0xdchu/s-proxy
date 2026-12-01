@@ -143,10 +143,10 @@ ok(suggestNames("").length === 0, "empty code must give no suggestions");
 for (const code of SURFSHARK) {
   const r = mulberry32(5);
   for (let i = 0; i < 400; i++) for (const n of suggestNames(code, 3, { rng: r })) {
-    const w = n.toLowerCase().split(" ");
-    // a repeated word is only legitimate inside a Burmese/Chinese reduplicated given name
-    if (!["MM", "ID"].includes(code) && new Set(w).size !== w.length && !/^(Su Su|Moe Moe|Aye Aye|Phyu Phyu)/.test(n))
-      fail(`${code}: repeated word in "${n}"`);
+    // The only legitimate repeat is a reduplicated Burmese given name ("Moe Moe"); drop it, then no word may repeat.
+    const rest = n.replace(/^(Su Su|Moe Moe|Aye Aye|Phyu Phyu) /, "");
+    const w = rest.toLowerCase().split(" ");
+    if (new Set(w).size !== w.length) fail(`${code}: repeated word in "${n}"`);
   }
 }
 const sample = (code, n = 400) => {
@@ -186,8 +186,9 @@ const GENDERED = [
   ["KZ", "Aigerim Dana Madina Aliya Zhanar Gulnara Saule Assel", /(ova|eva)$/, "Aidos Nurlan Bauyrzhan Yerlan Daulet Askar Timur Marat", /(ov|ev)$/],
   ["UZ", "Dilnoza Malika Nilufar Zilola Madina Gulnora Shahnoza Nodira", /(ova|eva)$/, "Jasur Rustam Dilshod Sardor Bekzod Otabek Azizbek Timur", /(ov|ev)$/],
   ["IS", "Guðrún Sigríður Anna Kristín Helga Margrét Ragnheiður Þórunn", /dóttir$/, "Jón Guðmundur Gunnar Sigurður Einar Ólafur Kristján Magnús", /son$/],
-  ["MM", "Thida Su Hnin Thandar", /(Hlaing|Nwe|Mon|Swe|Yi|Thu|Aye|San)$/, "Zaw Htet Kyaw Min Than Soe Nay", /(Win|Htay|Naing|Oo|Thant|Lwin|Myint|Aung)$/],
-  ["BT", "Dechen Choden Tashi Yeshey Kezang Lhamo Sangay", /(Zangmo|Wangmo|Pelden|Dema|Dorji|Namgay|Lhendup|Tobgay)$/, "Tshering Karma Sonam Kinga Jigme Ugyen Tenzin", /(Zangpo|Wangchuk|Penjor|Gyeltshen|Dorji|Namgay|Lhendup|Tobgay)$/],
+  ["MM", "Thida Khin Su Hnin Aye Moe Thandar Phyu", /(Hlaing|Nwe|Mon|Swe|Yi|Thu|Aye|San)$/, "Aung Zaw Htet Kyaw Min Than Soe Nay", /(Win|Htay|Naing|Oo|Thant|Lwin|Myint|Aung)$/],
+  ["BT", "Dechen Choden Tashi Yeshey Kezang Lhamo Sangay", /(Zangmo|Wangmo|Pelden|Dema|Yangzom|Pelzom|Dorji|Namgay)$/, "Tshering Karma Sonam Kinga Jigme Ugyen Tenzin", /(Zangpo|Wangchuk|Penjor|Gyeltshen|Lhendup|Tobgay|Dorji|Namgay)$/],
+  ["GR", "Maria Eleni Katerina Sofia Georgia Dimitra Ioanna Anastasia", /(Papadopoulou|Georgiou|Nikolaidou|Dimitriou|Konstantinidou|Ioannou|Antoniou|Karagianni|Vasileiou|Alexiou|Makri|Pappa)$/, "Giorgos Dimitris Nikos Konstantinos Ioannis Panagiotis Christos Vasilis", /(Papadopoulos|Georgiou|Nikolaidis|Dimitriou|Konstantinidis|Ioannou|Antoniou|Karagiannis|Vasileiou|Alexiou|Makris|Pappas)$/],
   ["ID", "Siti Dewi Sri Putri Ayu Rina Wulan Indah", /(Saputri|Pratiwi|Kurniawati|Setiawati|Hidayati|Susanti|Hartini|Wijayanti|Siregar|Nasution|Simanjuntak|Lubis|Harahap|Hasibuan)$/, "Budi Agus Eko Andi Rizky Dimas Bayu Hendra", /(Saputra|Pratama|Kurniawan|Setiawan|Hidayat|Susanto|Hartono|Wijaya|Siregar|Nasution|Simanjuntak|Lubis|Harahap|Hasibuan)$/],
 ];
 for (const [code, fGiven, fSur, mGiven, mSur] of GENDERED) {
@@ -239,6 +240,36 @@ ok(!names("BE").some((n) => /\b(de Jong|van Dijk|van den Berg|de Vries)\b/.test(
 ok(names("BE").some((n) => /Peeters|Janssens|Maes/.test(n)), "BE: Flemish surnames missing");
 // Cyprus: Cypriot Greek spelling, with a small Turkish share.
 ok(names("CY").some((n) => /Panayiotis/.test(n)) && !names("CY").some((n) => /Papadopoulos|Nikolaidis/.test(n)), "CY: Cypriot Greek spelling / no mainland-only surnames");
+
+// Vietnam: the middle name follows the sex (Thị / Văn ...), judged by hand-typed given-name sets.
+{
+  const MALE = new Set("Hùng Dũng Nam Khoa Long Tuấn Phúc Hải Bảo Thịnh".split(" "));
+  const FEMALE = new Set("Lan Hương Linh Trang Thảo Mai Anh Hà Ngân Phương".split(" "));
+  let nm = 0, nf = 0;
+  for (const n of names("VN")) {
+    const [, mid, given] = n.split(" ");
+    if (MALE.has(given) && !FEMALE.has(given)) { nm++; ok(/^(Văn|Hữu|Quang|Minh|Đức|Thanh)$/.test(mid), `VN: man "${n}" has a female middle name`); }
+    if (FEMALE.has(given) && !MALE.has(given)) { nf++; ok(/^(Thị|Ngọc|Thu|Kim|Hồng|Thanh)$/.test(mid), `VN: woman "${n}" has a male middle name`); }
+  }
+  ok(nm > 5 && nf > 5, "VN: gender check is vacuous");
+}
+// Malay / Malaysian-Indian / Singapore: man = bin, a/l, s/o ; woman = binti, binte, a/p, d/o.
+{
+  const MALAY_M = ["Ahmad", "Muhammad Hafiz", "Faiz", "Aiman", "Amir", "Farid", "Zulkifli", "Hakim", "Syafiq"];
+  const MALAY_F = ["Nurul Aisyah", "Siti Aminah", "Nur Syafiqah", "Aina", "Farah", "Nadia", "Aisyah", "Siti Hajar"];
+  const TAMIL_M = ["Kumar", "Rajesh", "Suresh", "Vijay", "Ganesh", "Murugan", "Siva", "Prakash"];
+  const TAMIL_F = ["Priya", "Kavitha", "Devi", "Anjali", "Malini", "Sangeetha", "Revathi", "Lakshmi"];
+  for (const code of ["MY", "SG", "BN"]) for (const n of names(code)) {
+    const m = n.match(/^(.+?) (bin|binti|binte|a\/l|a\/p|s\/o|d\/o) /);
+    if (!m) continue;
+    const male = ["bin", "a/l", "s/o"].includes(m[2]);
+    const pool = /^(bin|binti|binte)$/.test(m[2]) ? (male ? MALAY_M : MALAY_F) : male ? TAMIL_M : TAMIL_F;
+    ok(pool.includes(m[1]), `${code}: "${n}" pairs a ${male ? "man" : "woman"} marker with the wrong given name`);
+  }
+}
+// Two surnames must differ (single-word surnames repeat as "X X" at the end).
+for (const code of ["ES", "MX", "CO", "PE", "CL", "PA", "PR", "UY", "BR", "PT"])
+  for (const n of names(code, 300)) ok(!/(\S+) \1$/.test(n), `${code}: same surname twice in "${n}"`);
 
 if (failures) {
   console.error(`\n${failures} check(s) failed`);
