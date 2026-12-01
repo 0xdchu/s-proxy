@@ -36,6 +36,8 @@ interface Culture {
   pat?: Pair[];
   /** Father's given names for "bin" / "al". */
   fa?: string[];
+  /** Words between the given name and the father's name: [son, daughter]. Defaults per kind. */
+  lab?: Pair;
 }
 
 /** "a, b, c" -> ["a","b","c"] */
@@ -63,13 +65,16 @@ const FR_M = L("Lucas, Hugo, Louis, Thomas, Nicolas, Antoine, Julien, Mathieu, P
 const FR_F = L("Camille, Léa, Chloé, Manon, Emma, Marie, Claire, Juliette, Élodie, Sophie");
 const DE_M = L("Lukas, Felix, Jonas, Maximilian, Tobias, Stefan, Florian, Matthias, Sebastian, Jan");
 const DE_F = L("Anna, Julia, Lena, Katharina, Sophie, Laura, Hannah, Marie, Lisa, Sabine");
-const MS_M = L("Ahmad, Muhammad Hafiz, Ahmad Faiz, Aiman, Amir, Farid, Zulkifli, Hakim, Syafiq");
+const MS_M = L("Ahmad, Muhammad Hafiz, Faiz, Aiman, Amir, Farid, Zulkifli, Hakim, Syafiq");
 const MS_F = L("Nurul Aisyah, Siti Aminah, Nur Syafiqah, Aina, Farah, Nadia, Aisyah, Siti Hajar");
 const MS_FA = L("Abdullah, Hassan, Ismail, Yusof, Ibrahim, Osman, Ahmad, Hamid");
 const IT_M = L("Marco, Luca, Giuseppe, Alessandro, Andrea, Matteo, Francesco, Davide, Giovanni, Stefano");
 const IT_F = L("Giulia, Francesca, Chiara, Sara, Martina, Elena, Valentina, Alessia, Federica, Anna");
 const ZC_M = L("Wei Jie, Jun Hao, Kah Meng, Zhi Xiang, Yong Sheng, Kok Wai, Boon Kiat, Jia Wei");
 const ZC_F = L("Mei Ling, Xin Yi, Li Ying, Siew Ling, Jia Hui, Pei San, Yee Mun, Hui Min");
+const TA_M = L("Kumar, Rajesh, Suresh, Vijay, Ganesh, Murugan, Siva, Prakash");
+const TA_F = L("Priya, Kavitha, Devi, Anjali, Malini, Sangeetha, Revathi, Lakshmi");
+const TA_FA = L("Raju, Muthu, Krishnan, Subramaniam, Ramasamy, Kumaran, Arumugam, Selvam");
 const ZC_S = L("Tan, Lim, Lee, Ng, Wong, Chong, Lau, Teo, Goh, Yap, Chan, Ong");
 
 const CULTURES: Record<string, Culture> = {
@@ -99,8 +104,8 @@ const CULTURES: Record<string, Culture> = {
     s: L("Borg, Camilleri, Vella, Farrugia, Zammit, Galea, Micallef, Grech, Attard, Spiteri, Azzopardi, Sciberras"),
   },
   // ---------- Spanish / Catalan / Portuguese ----------
-  es2: { kind: "g2", m: ES_M, f: ES_F, s: ES_S }, // Spain, Mexico, Colombia, Peru, Chile, ...: given + father's + mother's surname
-  es1: { kind: "gf", m: ES_M, f: ES_F, s: ES_S }, // Argentina, Uruguay, Panama, Puerto Rico: one surname in everyday use
+  es2: { kind: "g2", m: ES_M, f: ES_F, s: ES_S }, // Spain, Mexico, Colombia, Peru, Chile, Uruguay, ...: given + father's + mother's surname
+  es1: { kind: "gf", m: ES_M, f: ES_F, s: ES_S }, // Argentina: one surname in everyday use
   ca: {
     kind: "g2",
     m: L("Joan, Josep, Marc, Pau, Jordi, Xavier, Albert, Oriol"),
@@ -156,6 +161,18 @@ const CULTURES: Record<string, Culture> = {
     f: L("Sanne, Lotte, Fleur, Eva, Anouk, Femke, Iris, Marieke, Lieke, Roos"),
     s: L("de Jong, Jansen, de Vries, van den Berg, van Dijk, Bakker, Janssen, Visser, Smit, Meijer, de Boer, Mulder, de Groot, Bos, Vos"),
   },
+  nl_be: {
+    kind: "gf",
+    m: L("Jan, Pieter, Wim, Bart, Dirk, Koen, Tom, Stijn"),
+    f: L("An, Els, Katrien, Lien, Griet, Ine, Sofie, Hilde"),
+    s: L("Peeters, Janssens, Maes, Jacobs, Mertens, Willems, Claes, Goossens, Wouters, De Smet, Vermeulen, Van den Broeck"),
+  },
+  fr_be: {
+    kind: "gf",
+    m: FR_M,
+    f: FR_F,
+    s: L("Dubois, Lambert, Dupont, Dumont, Lejeune, Lemaire, Mathieu, Leclercq, Collard, Maréchal, Hubert, Henry"),
+  },
   fr: {
     kind: "gf",
     m: FR_M,
@@ -166,7 +183,7 @@ const CULTURES: Record<string, Culture> = {
     kind: "gf",
     m: IT_M,
     f: IT_F,
-    s: L("Rossi, Russo, Ferrari, Esposito, Bianchi, Romano, Colombo, Ricci, Marino, Greco, Bruno, Gallo, Conti, De Luca, Costa, Giordano"),
+    s: L("Rossi, Russo, Ferrari, Esposito, Bianchi, Romano, Colombo, Ricci, Marino, Greco, Bruno, Gallo, Conti, Fontana, Costa, Giordano"),
   },
   // ---------- Nordic ----------
   sv: {
@@ -254,11 +271,11 @@ const CULTURES: Record<string, Culture> = {
   // Ukraine: Given + patronymic + surname.
   ua: {
     kind: "ua",
-    m: L("Oleksandr, Andriy, Serhiy, Dmytro, Mykola, Taras, Volodymyr, Ihor"),
-    f: L("Olena, Iryna, Oksana, Natalia, Tetiana, Kateryna, Svitlana, Maryna"),
-    s: L("Shevchenko, Kovalenko, Bondarenko, Boyko, Tkachenko, Kravchenko, Melnyk, Kovalchuk, Savchenko, Lysenko, Polishchuk, Moroz"),
+    m: L("Oleksandr, Andrii, Serhii, Dmytro, Mykola, Taras, Volodymyr, Ihor"),
+    f: L("Olena, Iryna, Oksana, Nataliia, Tetiana, Kateryna, Svitlana, Maryna"),
+    s: L("Shevchenko, Kovalenko, Bondarenko, Boiko, Tkachenko, Kravchenko, Melnyk, Kovalchuk, Savchenko, Lysenko, Polishchuk, Moroz"),
     pat: P(
-      "Oleksandrovych/Oleksandrivna, Petrovych/Petrivna, Ivanovych/Ivanivna, Mykolayovych/Mykolayivna, Volodymyrovych/Volodymyrivna, Serhiyovych/Serhiyivna, Andriyovych/Andriyivna, Ihorovych/Ihorivna, Dmytrovych/Dmytrivna, Tarasovych/Tarasivna"
+      "Oleksandrovych/Oleksandrivna, Petrovych/Petrivna, Ivanovych/Ivanivna, Mykolaiovych/Mykolaivna, Volodymyrovych/Volodymyrivna, Serhiiovych/Serhiivna, Andriiovych/Andriivna, Ihorovych/Ihorivna, Dmytrovych/Dmytrivna, Tarasovych/Tarasivna"
     ),
   },
   bg: {
@@ -313,7 +330,7 @@ const CULTURES: Record<string, Culture> = {
     f: L("Elira, Besa, Arta, Drita, Blerta, Ledia, Teuta, Mimoza"),
     s: L("Hoxha, Shehu, Dervishi, Prifti, Leka, Gjoka, Basha, Kola, Murati, Bushati"),
   },
-  // Baltic: gendered surnames (feminine shown is the unmarried form for Lithuanian).
+  // Baltic: gendered surnames. Lithuanian shows the unmarried feminine form (-aitė/-ytė/-utė); a married woman would take -ienė.
   lt: {
     kind: "gf",
     m: L("Jonas, Tomas, Andrius, Mantas, Darius, Rokas, Paulius, Gintaras"),
@@ -342,8 +359,14 @@ const CULTURES: Record<string, Culture> = {
     m: L("Giorgos, Dimitris, Nikos, Konstantinos, Ioannis, Panagiotis, Christos, Vasilis"),
     f: L("Maria, Eleni, Katerina, Sofia, Georgia, Dimitra, Ioanna, Anastasia"),
     s: P(
-      "Papadopoulos/Papadopoulou, Georgiou, Nikolaidis/Nikolaidou, Dimitriou, Konstantinidis/Konstantinidou, Ioannou, Antoniou, Karagiannis/Karagianni, Vasileiou, Alexiou, Makris/Makri, Pappas/Pappa, Charalambous, Christodoulou"
+      "Papadopoulos/Papadopoulou, Georgiou, Nikolaidis/Nikolaidou, Dimitriou, Konstantinidis/Konstantinidou, Ioannou, Antoniou, Karagiannis/Karagianni, Vasileiou, Alexiou, Makris/Makri, Pappas/Pappa"
     ),
+  },
+  cy: {
+    kind: "gf",
+    m: L("Andreas, Panayiotis, Charalambos, Michalis, Costas, Nicos, Stavros, Marios"),
+    f: L("Maria, Eleni, Androulla, Georgia, Despina, Elena, Christina, Anna"),
+    s: L("Charalambous, Christodoulou, Savva, Ioannou, Georgiou, Constantinou, Panayiotou, Hadjipetrou, Nicolaou, Antoniou, Demetriou, Kyriakou"),
   },
   tr: {
     kind: "gf",
@@ -413,7 +436,7 @@ const CULTURES: Record<string, Culture> = {
     f: L("Fatma, Mona, Heba, Nour, Salma, Dina, Rania, Aya, Yasmine, Mariam"),
     s: L("Hassan, Ali, Ibrahim, Abdelrahman, Mahmoud, Salem, Farouk, Soliman, Youssef, Mansour, Elsayed, Abdelaziz"),
   },
-  mg: {
+  mag: {
     kind: "gf",
     m: L("Youssef, Karim, Mehdi, Amine, Yassine, Walid, Rachid, Samir"),
     f: L("Amina, Samira, Nadia, Imane, Salma, Khadija, Leila, Soumia"),
@@ -426,11 +449,24 @@ const CULTURES: Record<string, Culture> = {
     s: L("Cohen, Levi, Mizrahi, Peretz, Biton, Dahan, Avraham, Friedman, Katz, Shapira, Azoulay, Golan"),
   },
   // ---------- South Asia ----------
-  in: {
+  // India is mixed: the three pools below follow region (north, south, east/Bengali).
+  in_n: {
     kind: "gf",
-    m: L("Aarav, Rohan, Vikram, Arjun, Rahul, Sandeep, Karthik, Amit, Suresh, Rajesh"),
-    f: L("Priya, Ananya, Kavya, Neha, Pooja, Divya, Meera, Anjali, Sneha, Lakshmi"),
-    s: L("Sharma, Patel, Singh, Gupta, Reddy, Iyer, Nair, Mehta, Kumar, Verma, Joshi, Banerjee, Das, Chopra"),
+    m: L("Aarav, Rohan, Vikram, Arjun, Rahul, Sandeep, Amit, Rajesh, Ankit, Manish"),
+    f: L("Priya, Ananya, Neha, Pooja, Anjali, Sneha, Kavita, Ritu, Meera, Nisha"),
+    s: L("Sharma, Gupta, Singh, Verma, Joshi, Mehta, Kumar, Chopra, Patel, Agarwal, Yadav, Kapoor"),
+  },
+  in_s: {
+    kind: "gf",
+    m: L("Karthik, Venkatesh, Arun, Suresh, Ramesh, Srinivas, Vijay, Naveen"),
+    f: L("Lakshmi, Divya, Kavya, Meena, Priya, Anitha, Deepa, Swathi"),
+    s: L("Reddy, Iyer, Nair, Rao, Naidu, Menon, Pillai, Krishnan, Subramanian, Raman, Iyengar, Shetty"),
+  },
+  in_e: {
+    kind: "gf",
+    m: L("Sourav, Arnab, Debashis, Subhajit, Rajib, Partha, Anirban, Sandip"),
+    f: L("Sneha, Moumita, Ritika, Shreya, Priyanka, Mousumi, Tanushree, Sudipta"),
+    s: L("Banerjee, Chatterjee, Mukherjee, Das, Ghosh, Bose, Sen, Dutta, Roy, Chakraborty, Bhattacharya, Saha"),
   },
   pk: {
     kind: "gf",
@@ -459,9 +495,9 @@ const CULTURES: Record<string, Culture> = {
   // Bhutan: two personal names, no family name (the second word is part of the personal name).
   bt: {
     kind: "gf",
-    m: L("Tshering, Karma, Sonam, Pema, Kinga, Jigme, Ugyen, Dorji"),
-    f: L("Dechen, Choden, Tashi, Yeshey, Kezang, Lhamo, Zangmo, Pema"),
-    s: L("Dorji, Wangchuk, Tshering, Namgay, Penjor, Zangpo, Gyeltshen, Lhendup"),
+    m: L("Tshering, Karma, Sonam, Pema, Kinga, Jigme, Ugyen, Tenzin"),
+    f: L("Dechen, Choden, Tashi, Yeshey, Kezang, Lhamo, Sangay, Pema"),
+    s: [...P("Zangpo/Zangmo, Wangchuk/Wangmo, Penjor/Pelden, Gyeltshen/Dema"), ...L("Dorji, Namgay, Lhendup, Tobgay")],
   },
   // ---------- East Asia (family name first) ----------
   jp: {
@@ -483,7 +519,13 @@ const CULTURES: Record<string, Culture> = {
     s: L("Chen, Lin, Huang, Chang, Lee, Wang, Wu, Liu, Tsai, Yang, Hsu, Cheng"),
   },
   hk: { kind: "fg", m: HK_M, f: HK_F, s: L("Chan, Wong, Lee, Cheung, Lau, Leung, Ho, Ng, Yip, Tam, Lam, Chow") },
-  mo: { kind: "fg", m: HK_M, f: HK_F, s: L("Chan, Lei, Ho, Leong, Lao, Ng, Sou, Wong, Chu, Iong, Lam, Cheong") },
+  // Macau spells Cantonese names in its own (Portuguese-influenced) romanisation, as separate words.
+  mo: {
+    kind: "fg",
+    m: L("Chi Meng, Wai Keong, Kuok Hong, Iat Seng, Kin Man, Chon Kit, Weng Hong, Sio Chong"),
+    f: L("Sio Fong, Wai Man, Mei Leng, Ka Man, Lai Kuan, Hoi Ian, Man Wai, Sut Mui"),
+    s: L("Chan, Lei, Ho, Leong, Lao, Ng, Sou, Wong, Chu, Iong, Lam, Cheong"),
+  },
   // ---------- South-East Asia ----------
   vn: {
     kind: "vi",
@@ -515,29 +557,44 @@ const CULTURES: Record<string, Culture> = {
     kind: "gf",
     m: L("Aung Kyaw, Zaw Min, Htet Aung, Kyaw Zin, Min Thu, Than Htike, Soe Moe, Nay Lin"),
     f: L("Thida, Khin Su, Su Su, Hnin, Aye Aye, Moe Moe, Thandar, Phyu Phyu"),
-    s: L("Win, Htay, Naing, Oo, Thant, Lwin, Myint, Aung"),
+    // [male ending, female ending]: the second word differs by sex.
+    s: P("Win/Hlaing, Htay/Nwe, Naing/Mon, Oo/Swe, Thant/Yi, Lwin/Thu, Myint/Aye, Aung/San"),
   },
   ms: { kind: "bin", m: MS_M, f: MS_F, s: [], fa: MS_FA },
   zc: { kind: "fg", m: ZC_M, f: ZC_F, s: ZC_S },
+  // Singapore writes "binte" and "s/o, d/o"; Malaysia writes "binti" and "a/l, a/p".
+  ms_sg: { kind: "bin", m: MS_M, f: MS_F, s: [], fa: MS_FA, lab: ["bin", "binte"] },
+  ta_sg: {
+    kind: "al",
+    m: TA_M,
+    f: TA_F,
+    s: [],
+    fa: TA_FA,
+    lab: ["s/o", "d/o"],
+  },
   ta: {
     kind: "al",
-    m: L("Kumar, Rajesh, Suresh, Vijay, Ganesh, Murugan, Siva, Prakash"),
-    f: L("Priya, Kavitha, Devi, Anjali, Malini, Sangeetha, Revathi, Lakshmi"),
+    m: TA_M,
+    f: TA_F,
     s: [],
-    fa: L("Raju, Muthu, Krishnan, Subramaniam, Ramasamy, Kumaran, Arumugam, Selvam"),
+    fa: TA_FA,
   },
   id: {
     kind: "gf",
     m: L("Budi, Agus, Eko, Andi, Rizky, Dimas, Bayu, Hendra"),
     f: L("Siti, Dewi, Sri, Putri, Ayu, Rina, Wulan, Indah"),
-    s: L("Santoso, Wijaya, Pratama, Saputra, Hidayat, Setiawan, Nugroho, Kurniawan, Susanto, Purnomo, Hartono, Siregar, Nasution, Simanjuntak, Lubis"),
+    // Javanese/Sundanese second names change with gender (-a/-o for men, -i/-ti for women); Batak clan names do not.
+    s: [
+      ...P("Saputra/Saputri, Pratama/Pratiwi, Kurniawan/Kurniawati, Setiawan/Setiawati, Hidayat/Hidayati, Susanto/Susanti, Hartono/Hartini, Wijaya/Wijayanti"),
+      ...L("Siregar, Nasution, Simanjuntak, Lubis, Harahap, Hasibuan"),
+    ],
   },
   // Philippines: Given + mother's maiden surname + father's surname.
   ph: {
     kind: "g2",
     m: L("Juan, Jose, Miguel, Mark, John Paul, Jericho, Carlo, Angelo"),
     f: L("Maria, Angelica, Jasmine, Katrina, Kristine, Joanna, Christine, Rhea"),
-    s: L("Santos, Reyes, Cruz, Bautista, Ocampo, Garcia, Mendoza, Torres, Dela Cruz, Villanueva, Ramos, Aquino"),
+    s: L("Santos, Reyes, Lopez, Bautista, Ocampo, Garcia, Mendoza, Torres, Dela Cruz, Villanueva, Ramos, Aquino"),
   },
   // ---------- Africa ----------
   af: {
@@ -586,20 +643,20 @@ const one = (id: string): Mix => [[id, 1]];
 /** Surfshark country code -> naming cultures (with weights where a country is mixed). */
 const COUNTRY_CULTURES: Record<string, Mix> = {
   AD: one("ca"), AE: one("ae"), AL: one("sq"), AM: one("hy"), AR: one("es1"), AT: one("at"), AU: one("en"),
-  AZ: one("az"), BA: [["bs", 1], ["hr", 1], ["sr", 1]], BD: one("bn"), BE: [["nl", 1], ["fr", 1]], BG: one("bg"),
+  AZ: one("az"), BA: [["bs", 5], ["sr", 3], ["hr", 2]], BD: one("bn"), BE: [["nl_be", 6], ["fr_be", 4]], BG: one("bg"),
   BN: one("ms"), BO: one("es2"), BR: one("br"), BS: one("en"), BT: one("bt"), BZ: [["en", 1], ["es1", 1]],
-  CA: [["en", 7], ["fr", 3]], CH: [["ch", 1], ["fr", 1], ["it", 1]], CL: one("es2"), CO: one("es2"), CR: one("es2"),
-  CY: one("el"), CZ: one("cs"), DE: one("de"), DK: one("da"), DZ: one("mg"), EC: one("es2"), EE: one("et"),
+  CA: [["en", 7], ["fr", 3]], CH: [["ch", 12], ["fr", 5], ["it", 2]], CL: one("es2"), CO: one("es2"), CR: one("es2"),
+  CY: [["cy", 8], ["tr", 2]], CZ: one("cs"), DE: one("de"), DK: one("da"), DZ: one("mag"), EC: one("es2"), EE: one("et"),
   EG: one("eg"), ES: one("es2"), FI: one("fi"), FR: one("fr"), GB: one("en"), GE: one("ka"), GH: one("gh"),
-  GL: [["kl", 1], ["da", 1]], GR: one("el"), HK: one("hk"), HR: one("hr"), HU: one("hu"), ID: one("id"),
-  IE: one("ie"), IL: one("he"), IM: one("im"), IN: one("in"), IS: one("is"), IT: one("it"), JP: one("jp"),
+  GL: [["kl", 9], ["da", 1]], GR: one("el"), HK: one("hk"), HR: one("hr"), HU: one("hu"), ID: one("id"),
+  IE: one("ie"), IL: one("he"), IM: one("im"), IN: [["in_n", 5], ["in_s", 3], ["in_e", 2]], IS: one("is"), IT: one("it"), JP: one("jp"),
   KH: one("km"), KR: one("kr"), KZ: one("kk"), LA: one("lo"), LI: one("li"), LK: one("lk"), LT: one("lt"), LU: [["lu", 1], ["fr", 1]],
-  LV: one("lv"), MA: one("mg"), MC: [["fr", 1], ["it", 1]], MD: one("md"), ME: one("me"), MK: one("mk"),
+  LV: one("lv"), MA: one("mag"), MC: [["fr", 1], ["it", 1]], MD: one("md"), ME: one("me"), MK: one("mk"),
   MM: one("mm"), MN: one("mn"), MO: one("mo"), MT: one("mt"), MX: one("es2"), MY: [["ms", 6], ["zc", 3], ["ta", 1]],
-  NG: [["yo", 1], ["ig", 1], ["ha", 1]], NL: one("nl"), NO: one("no"), NP: one("np"), NZ: one("en"), PA: one("es1"),
-  PE: one("es2"), PH: one("ph"), PK: one("pk"), PL: one("pl"), PR: one("es1"), PT: one("pt"), PY: one("es2"),
-  RO: one("ro"), RS: one("sr"), SA: one("sa"), SE: one("sv"), SG: [["zc", 7], ["ms", 2], ["ta", 1]], SI: one("sl"),
-  SK: one("sk"), TH: one("th"), TR: one("tr"), TW: one("tw"), UA: one("ua"), US: one("en"), UY: one("es1"),
+  NG: [["yo", 1], ["ig", 1], ["ha", 1]], NL: one("nl"), NO: one("no"), NP: one("np"), NZ: one("en"), PA: one("es2"),
+  PE: one("es2"), PH: one("ph"), PK: one("pk"), PL: one("pl"), PR: one("es2"), PT: one("pt"), PY: one("es2"),
+  RO: one("ro"), RS: one("sr"), SA: one("sa"), SE: one("sv"), SG: [["zc", 7], ["ms_sg", 2], ["ta_sg", 1]], SI: one("sl"),
+  SK: one("sk"), TH: one("th"), TR: one("tr"), TW: one("tw"), UA: one("ua"), US: one("en"), UY: one("es2"),
   UZ: one("uz"), VE: one("es2"), VN: one("vn"), ZA: [["en", 3], ["af", 2], ["zu", 5]],
 };
 
@@ -630,33 +687,39 @@ function pickCulture(mix: Mix, rng: () => number): Culture {
   return CULTURES[mix[mix.length - 1][0]];
 }
 
-function build(c: Culture, g: Gender, rng: () => number): string {
+/** Picks an element different from `not` (compared by identity) when the pool has more than one. */
+function pickOther<T>(arr: readonly T[], not: T, rng: () => number): T {
+  if (arr.length < 2) return arr[0];
+  const i = arr.indexOf(not);
+  const j = Math.floor(rng() * (arr.length - 1)) % (arr.length - 1);
+  return arr[j >= i && i >= 0 ? j + 1 : j];
+}
+
+/** The name as its components, in the order the culture writes them. */
+function build(c: Culture, g: Gender, rng: () => number): string[] {
   const given = pick(g === "m" ? c.m : c.f, rng);
   switch (c.kind) {
     case "gf":
-      return `${given} ${surnameFor(pick(c.s, rng), g)}`;
+      return [given, surnameFor(pick(c.s, rng), g)];
     case "fg":
-      return `${surnameFor(pick(c.s, rng), g)} ${given}`;
+      return [surnameFor(pick(c.s, rng), g), given];
     case "g2": {
       const first = pick(c.s, rng);
-      let second = pick(c.s, rng);
-      for (let i = 0; i < 8 && second === first; i++) second = pick(c.s, rng);
-      return `${given} ${surnameFor(first, g)} ${surnameFor(second, g)}`;
+      const second = pickOther(c.s, first, rng);
+      return [given, surnameFor(first, g), surnameFor(second, g)];
     }
     case "vi": {
       const mid = c.mid ?? { m: [], f: [] };
-      return `${surnameFor(pick(c.s, rng), g)} ${pick(g === "m" ? mid.m : mid.f, rng)} ${given}`;
+      return [surnameFor(pick(c.s, rng), g), pick(g === "m" ? mid.m : mid.f, rng), given];
     }
-    case "ua": {
-      const pat = pick(c.pat ?? [], rng);
-      return `${given} ${surnameFor(pat, g)} ${surnameFor(pick(c.s, rng), g)}`;
-    }
+    case "ua":
+      return [given, surnameFor(pick(c.pat ?? [], rng), g), surnameFor(pick(c.s, rng), g)];
     case "gff":
-      return `${given} ${pick(c.m, rng)} ${surnameFor(pick(c.s, rng), g)}`;
+      return [given, pick(c.m, rng), surnameFor(pick(c.s, rng), g)];
     case "bin":
-      return `${given} ${g === "m" ? "bin" : "binti"} ${pick(c.fa ?? [], rng)}`;
+      return [given, surnameFor(c.lab ?? ["bin", "binti"], g), pick(c.fa ?? [], rng)];
     case "al":
-      return `${given} ${g === "m" ? "a/l" : "a/p"} ${pick(c.fa ?? [], rng)}`;
+      return [given, surnameFor(c.lab ?? ["a/l", "a/p"], g), pick(c.fa ?? [], rng)];
   }
 }
 
@@ -673,7 +736,10 @@ export function suggestNames(countryCode: string, count = 3, opts: SuggestOption
   const out: string[] = [];
   for (let attempt = 0; attempt < count * 40 && out.length < count; attempt++) {
     const culture = pickCulture(COUNTRY_CULTURES[code], rng);
-    const name = build(culture, rng() < 0.5 ? "m" : "f", rng);
+    const parts = build(culture, rng() < 0.5 ? "m" : "f", rng);
+    // "Thomas Thomas", "Hassan Hassan Hassan": two components that are the same word read as a mistake.
+    if (new Set(parts.map((x) => x.toLowerCase())).size !== parts.length) continue;
+    const name = parts.join(" ");
     const key = name.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);

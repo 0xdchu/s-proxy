@@ -18,6 +18,7 @@ export function AddForm({
   country,
   busy,
   inputRef,
+  countryRef,
   onName,
   onCountry,
   onSubmit,
@@ -31,6 +32,7 @@ export function AddForm({
   country: string;
   busy: boolean;
   inputRef: RefObject<HTMLInputElement | null>;
+  countryRef: RefObject<HTMLButtonElement | null>;
   onName: (v: string) => void;
   onCountry: (v: string) => void;
   onSubmit: () => void;
@@ -58,6 +60,12 @@ export function AddForm({
     ev.preventDefault();
     onCancel();
   };
+  // A name that came from the old country's chips must not follow the user to a new country.
+  // Anything the user typed themselves is left alone.
+  const changeCountry = (next: string) => {
+    if (next !== country && name !== "" && suggestions.includes(name)) onName("");
+    onCountry(next);
+  };
   const pickSuggestion = (value: string) => {
     onName(value);
     inputRef.current?.focus();
@@ -70,9 +78,10 @@ export function AddForm({
           <SelectField
             aria-label={t.addCountryLabel}
             autoFocus
+            triggerRef={countryRef}
             placeholder={t.countryPlaceholder}
             value={country}
-            onValueChange={onCountry}
+            onValueChange={changeCountry}
             options={countries.map((c) => ({ value: c.code, label: `${c.name} (${c.code})` }))}
           />
         </div>
@@ -90,14 +99,6 @@ export function AddForm({
             onChange={(e) => onName(e.target.value)}
           />
         </div>
-        <div className="pf-add-actions">
-          <Button type="submit" variant="primary" disabled={!valid} loading={busy}>
-            {t.addSubmit}
-          </Button>
-          <Button variant="ghost" onClick={onCancel}>
-            {t.addCancel}
-          </Button>
-        </div>
         {suggestions.length > 0 ? (
           <div className="pf-suggest" role="group" aria-label={t.suggestLabel}>
             <span className="pf-suggest-label">{t.suggestLabel}</span>
@@ -106,7 +107,6 @@ export function AddForm({
                 key={s}
                 type="button"
                 className={`pf-chip${s === name ? " is-picked" : ""}`}
-                aria-pressed={s === name}
                 onClick={() => pickSuggestion(s)}
               >
                 {s}
@@ -115,6 +115,14 @@ export function AddForm({
             <IconButton label={t.suggestShuffle} icon={<ShuffleIcon />} onClick={() => setRound((n) => n + 1)} />
           </div>
         ) : null}
+        <div className="pf-add-actions">
+          <Button type="submit" variant="primary" disabled={!valid} loading={busy}>
+            {t.addSubmit}
+          </Button>
+          <Button variant="ghost" onClick={onCancel}>
+            {t.addCancel}
+          </Button>
+        </div>
       </form>
     </Card>
   );

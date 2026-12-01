@@ -1,6 +1,6 @@
 import * as Select from "@radix-ui/react-select";
 import { CheckIcon, ChevronDownIcon } from "@radix-ui/react-icons";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 
 export interface SelectOption {
   /** Must not be "" (reserved by Radix for "no selection"). */
@@ -29,6 +29,8 @@ export interface SelectFieldProps {
   className?: string;
   size?: "sm" | "md";
   autoFocus?: boolean;
+  /** Ref to the trigger button (to move focus there). */
+  triggerRef?: Ref<HTMLButtonElement>;
 }
 
 /** Radix Select styled for the app. Native-like typeahead; keyboard accessible. */
@@ -43,12 +45,13 @@ export function SelectField({
   size = "md",
   id,
   autoFocus,
+  triggerRef,
   ...aria
 }: SelectFieldProps) {
   const all: SelectGroup[] = groups ?? [{ options: options ?? [] }];
   return (
     <Select.Root value={value} onValueChange={onValueChange} disabled={disabled}>
-      <Select.Trigger id={id} autoFocus={autoFocus} className={`ui-select ui-select-${size} ${className ?? ""}`} aria-label={aria["aria-label"]} aria-describedby={aria["aria-describedby"]}>
+      <Select.Trigger ref={triggerRef} id={id} autoFocus={autoFocus} className={`ui-select ui-select-${size} ${className ?? ""}`} aria-label={aria["aria-label"]} aria-describedby={aria["aria-describedby"]}>
         <Select.Value placeholder={placeholder} />
         <Select.Icon className="ui-select-chevron">
           <ChevronDownIcon />

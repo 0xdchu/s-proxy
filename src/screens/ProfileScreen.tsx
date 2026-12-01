@@ -63,6 +63,7 @@ export function ProfileScreen() {
   const [draftName, setDraftName] = useState("");
   const [draftCountry, setDraftCountry] = useState("");
   const nameInput = useRef<HTMLInputElement | null>(null);
+  const countryTrigger = useRef<HTMLButtonElement | null>(null);
   const addButton = useRef<HTMLButtonElement | null>(null);
   const addBusy = busy.has("pf:add");
 
@@ -138,7 +139,7 @@ export function ProfileScreen() {
   };
 
   const openForm = () => {
-    if (adding) nameInput.current?.focus();
+    if (adding) (draftCountry ? nameInput : countryTrigger).current?.focus();
     else setAdding(true);
   };
 
@@ -247,6 +248,7 @@ export function ProfileScreen() {
           country={draftCountry}
           busy={addBusy}
           inputRef={nameInput}
+          countryRef={countryTrigger}
           onName={setDraftName}
           onCountry={setDraftCountry}
           onSubmit={() => void submitAdd()}
