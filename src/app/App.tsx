@@ -1,8 +1,8 @@
-import { GearIcon, PersonIcon } from "@radix-ui/react-icons";
+import { CubeIcon, GearIcon, GlobeIcon, Link2Icon, LockClosedIcon, PersonIcon, StackIcon } from "@radix-ui/react-icons";
 import { useEffect, useRef, useState, type ReactElement } from "react";
-import { ConfirmProvider, TipProvider, ToastProvider, Tabs, TabsContent, TabsList, TabsTrigger } from "../ui";
-import { HubProvider } from "./store";
-import { NavProvider, useNav, type AdvancedTab } from "./nav";
+import { ConfirmProvider, TipProvider, ToastProvider } from "../ui";
+import { HubProvider, useHub } from "./store";
+import { NavProvider, useNav, type Screen } from "./nav";
 import { SharedUiProvider } from "./shared-ui";
 import { useT } from "../i18n";
 import { ProfileScreen } from "../screens/ProfileScreen";
@@ -32,16 +32,16 @@ function Logo() {
   );
 }
 
+const ICON = { width: 22, height: 22 } as const;
+
 function Rail() {
   const t = useT();
-  const { tab, setTab } = useNav();
-  const item = (id: "profiles" | "advanced", label: string, icon: ReactElement) => (
-    <button
-      type="button"
-      className="rail-btn"
-      aria-current={tab === id ? "page" : undefined}
-      onClick={() => setTab(id)}
-    >
+  const { snapshot } = useHub();
+  const { screen, go } = useNav();
+  // "Sync" is the GoLogin-only manual assign page: shown when GoLogin is the provider (or you are on it).
+  const showSync = snapshot.setup.browser.provider === "gologin" || screen === "linker";
+  const item = (id: Screen, label: string, icon: ReactElement) => (
+    <button key={id} type="button" className="rail-btn" aria-current={screen === id ? "page" : undefined} onClick={() => go(id)}>
       {icon}
       <span>{label}</span>
     </button>
@@ -52,68 +52,55 @@ function Rail() {
         <Logo />
       </div>
       <nav className="rail-nav" aria-label="s-proxy">
-        {item("profiles", t.tabs.profiles, <PersonIcon width={22} height={22} />)}
-        {item("advanced", t.tabs.advanced, <GearIcon width={22} height={22} />)}
+        <div className="rail-group" role="group" aria-label={t.rail.mainGroup}>
+          {item("profiles", t.rail.profiles, <PersonIcon {...ICON} />)}
+          {item("hub", t.rail.proxies, <StackIcon {...ICON} />)}
+          {item("status", t.rail.security, <LockClosedIcon {...ICON} />)}
+        </div>
+        <div className="rail-sep" role="separator" />
+        <div className="rail-group" role="group" aria-label={t.rail.setupGroup}>
+          {item("catalog", t.rail.locations, <GlobeIcon {...ICON} />)}
+          {item("providers", t.rail.providers, <CubeIcon {...ICON} />)}
+          {showSync ? item("linker", t.rail.sync, <Link2Icon {...ICON} />) : null}
+          {item("settings", t.rail.settings, <GearIcon {...ICON} />)}
+        </div>
       </nav>
     </aside>
   );
 }
 
-function AdvancedArea() {
-  const t = useT();
-  const { advanced, setAdvanced } = useNav();
-  // A screen mounts on its first visit and then STAYS mounted (hidden), so filters, half-typed
-  // forms and one-time effects (e.g. the Linker's first fetch) survive tab switches.
-  const [visited, setVisited] = useState<ReadonlySet<AdvancedTab>>(() => new Set([advanced]));
-  useEffect(() => {
-    setVisited((v) => (v.has(advanced) ? v : new Set(v).add(advanced)));
-  }, [advanced]);
-  const tabs: Array<[AdvancedTab, string, ReactElement]> = [
-    ["hub", t.tabs.proxyHub, <HubScreen key="hub" />],
-    ["status", t.tabs.statusTab, <StatusScreen key="status" />],
-    ["catalog", t.tabs.surfsharkCatalog, <CatalogScreen key="catalog" />],
-    ["providers", t.tabs.providersTab, <ProvidersScreen key="providers" />],
-    ["linker", t.tabs.gologinSync, <LinkerScreen key="linker" />],
-    ["settings", t.tabs.settings, <SettingsScreen key="settings" />],
-  ];
-  return (
-    <Tabs value={advanced} onValueChange={(v) => setAdvanced(v as AdvancedTab)} className="adv">
-      <TabsList aria-label={t.tabs.advanced}>
-        {tabs.map(([id, label]) => (
-          <TabsTrigger key={id} value={id}>
-            {label}
-          </TabsTrigger>
-        ))}
-      </TabsList>
-      {tabs.map(([id, , screen]) => (
-        <TabsContent key={id} value={id} className="adv-content" forceMount hidden={advanced !== id}>
-          {visited.has(id) || advanced === id ? screen : null}
-        </TabsContent>
-      ))}
-    </Tabs>
-  );
-}
+const SCREENS: Record<Screen, () => ReactElement> = {
+  profiles: () => <ProfileScreen />,
+  hub: () => <HubScreen />,
+  status: () => <StatusScreen />,
+  catalog: () => <CatalogScreen />,
+  providers: () => <ProvidersScreen />,
+  linker: () => <LinkerScreen />,
+  settings: () => <SettingsScreen />,
+};
+const ORDER = Object.keys(SCREENS) as Screen[];
 
 function Shell() {
-  const { tab } = useNav();
+  const { screen } = useNav();
   const mainRef = useRef<HTMLElement>(null);
-  const [advancedMounted, setAdvancedMounted] = useState(tab === "advanced");
+  // A screen mounts on its first visit and then STAYS mounted (hidden), so filters, half-typed
+  // forms and one-time effects (e.g. the Linker's first fetch) survive moving between screens.
+  const [visited, setVisited] = useState<ReadonlySet<Screen>>(() => new Set<Screen>([screen]));
   useEffect(() => {
-    if (tab === "advanced") setAdvancedMounted(true);
-    mainRef.current?.scrollTo({ top: 0 }); // panes share one scroller: start each at the top
-  }, [tab]);
+    setVisited((v) => (v.has(screen) ? v : new Set(v).add(screen)));
+    mainRef.current?.scrollTo({ top: 0 }); // screens share one scroller: start each at the top
+  }, [screen]);
   return (
     <div className="shell">
       <Rail />
       <main className="shell-main" ref={mainRef}>
-        <div hidden={tab !== "profiles"}>
-          <ProfileScreen />
-        </div>
-        {advancedMounted ? (
-          <div hidden={tab !== "advanced"}>
-            <AdvancedArea />
-          </div>
-        ) : null}
+        {ORDER.map((id) =>
+          visited.has(id) || screen === id ? (
+            <div key={id} className="screen" hidden={screen !== id}>
+              {SCREENS[id]()}
+            </div>
+          ) : null
+        )}
       </main>
     </div>
   );

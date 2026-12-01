@@ -50,7 +50,7 @@ export function ProfileScreen() {
   const { snapshot, run, busy, applySnapshot } = useHub();
   const t = useT().profiles;
   const L = useLocal(PROFILE_STRINGS);
-  const { goAdvanced, tab } = useNav();
+  const { go, screen } = useNav();
   const toast = useToast();
 
   const { setup, countries, profiles } = snapshot;
@@ -102,12 +102,12 @@ export function ProfileScreen() {
   // First time the screen is SHOWN and the browser link was never tried: connect once. (The pane stays
   // mounted while hidden, so a provider switched elsewhere must not start a background fetch here.)
   useEffect(() => {
-    if (autoConnectTried || tab !== "profiles") return;
+    if (autoConnectTried || screen !== "profiles") return;
     if (provider === "adspower" && setup.browser.state === "idle" && profiles.length === 0) {
       autoConnectTried = true;
       void refresh();
     }
-  }, [tab, provider, setup.browser.state, profiles.length, refresh]);
+  }, [screen, provider, setup.browser.state, profiles.length, refresh]);
 
   useEffect(() => {
     if (!refocus) return;
@@ -206,7 +206,7 @@ export function ProfileScreen() {
           onRefresh={() => void refresh()}
           onUseManual={() => void switchSource("manual")}
           onOpenKey={openKeyPage}
-          onImportConf={() => goAdvanced("settings")}
+          onImportConf={() => go("settings")}
           onInstall={() => {
             if (busy.has("pf:wireproxy")) return;
             toast(L.installing, "info");

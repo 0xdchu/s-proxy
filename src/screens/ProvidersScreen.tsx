@@ -101,7 +101,7 @@ function ProviderPanel({ p }: { p: ProviderView }) {
   const t = useT();
   const L = useLocal(PROVIDERS_STRINGS);
   const { snapshot, busy, run } = useHub();
-  const { goAdvanced } = useNav();
+  const { go } = useNav();
   const { setCatalogProvider } = useSharedUi();
   const confirm = useConfirm();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -213,7 +213,7 @@ function ProviderPanel({ p }: { p: ProviderView }) {
         </div>
         <Button size="sm" variant="ghost" onClick={() => {
             setCatalogProvider(p.provider);
-            goAdvanced("catalog");
+            go("catalog");
           }}>
           {t.providersPage.browseServersBtn}
         </Button>

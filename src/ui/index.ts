@@ -7,7 +7,6 @@ export * from "./Toast";
 export * from "./Confirm";
 export * from "./Modal";
 export * from "./Tip";
-export * from "./Tabs";
 export * from "./Switch";
 export * from "./Segmented";
 export * from "./StepProgress";

@@ -24,7 +24,7 @@ export function CatalogScreen() {
   const toast = useToast();
   const confirm = useConfirm();
   const { snapshot, lang, busy, run } = useHub();
-  const { setAdvanced } = useNav();
+  const { go } = useNav();
   const { catalogTz, setCatalogTz, catalogProvider: providerFilter, setCatalogProvider: setProviderFilter } = useSharedUi();
 
   const [query, setQuery] = useState("");
@@ -222,13 +222,13 @@ export function CatalogScreen() {
         { success: L.createdOk, errorPrefix: L.createErr }
       );
       if (!res) return;
-      setAdvanced("hub");
+      go("hub");
       if (res.settings.autoVerifyIp) {
         const created = res.slots.find((s) => !prevIds.has(s.id) && s.status === "running");
         if (created) void checkAfterCreate(created.id);
       }
     },
-    [snapshot.slots, run, L, setAdvanced, checkAfterCreate]
+    [snapshot.slots, run, L, go, checkAfterCreate]
   );
 
   const onDelete = useCallback(

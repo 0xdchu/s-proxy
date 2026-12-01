@@ -5,7 +5,7 @@ The UI only renders the `HubSnapshot` the Rust backend returns and calls command
 ## Layout
 ```
 src/main.tsx            entry
-src/app/                App (shell, rail, Advanced tabs), store.tsx (HubProvider/useHub), nav.tsx (useNav)
+src/app/                App (shell, left rail with every screen as its own item), store.tsx (HubProvider/useHub), nav.tsx (useNav)
 src/api.ts              every backend command, typed (one place that calls invoke)
 src/i18n.ts             useT() shared dictionary, useLocal({en}) per-screen strings, fmt()
 src/lib/                pure logic (timezone/geo/format/location grouping, settingsPayloadFrom)
@@ -45,7 +45,7 @@ To bring a language back: add it to `UiLanguage` (types.ts), give `DICTIONARY` a
 | `useConfirm()` -> `await confirm({title, body, confirmLabel, cancelLabel, danger})` | the ONLY confirmation (window.confirm shows nothing in the macOS webview) |
 | `Modal({open, onOpenChange, title, description, footer})` | forms in a dialog |
 | `Tip({content, wrapDisabled})` | tooltip; `wrapDisabled` around a disabled button so the reason still shows |
-| `Tabs/TabsList/TabsTrigger/TabsContent`, `Segmented`, `SwitchRow`, `StepProgress`, `Disclosure` | Radix-based |
+| `Segmented`, `SwitchRow`, `StepProgress`, `Disclosure` | Radix-based |
 | `useToast()` -> `toast(msg, "info"\|"success"\|"error")` | |
 Icons: `@radix-ui/react-icons` (never emoji as icons; flag emoji do not render on Windows: use `CodeChip`).
 

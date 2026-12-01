@@ -10,7 +10,7 @@ import type { HubActions } from "./useHubActions";
 /** Surfshark adapter / host ISP IP / wireproxy / security summary. */
 export function SummaryCard({ actions }: { actions: HubActions }) {
   const { snapshot, busy } = useHub();
-  const { setAdvanced } = useNav();
+  const { go } = useNav();
   const t = useT();
   const L = useLocal(HUB_L);
 
@@ -67,7 +67,7 @@ export function SummaryCard({ actions }: { actions: HubActions }) {
           <span className="hub-stat-value">
             <Dot tone={allOn ? "success" : "warning"} />
             <Tip content={L.openStatusTip}>
-              <Button size="sm" variant={allOn ? "secondary" : "danger"} icon={<LockClosedIcon />} onClick={() => setAdvanced("status")}>
+              <Button size="sm" variant={allOn ? "secondary" : "danger"} icon={<LockClosedIcon />} onClick={() => go("status")}>
                 {fmt(L.securityOn, { n: securityCount })}
               </Button>
             </Tip>

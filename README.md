@@ -47,7 +47,7 @@ The script (`scripts/install-macos.sh`) downloads the latest DMG, copies the app
 
 ## UI stack
 
-React 19 + TypeScript with Radix Primitives (Dialog/AlertDialog, Select, Tabs, Tooltip, Toast, Switch, ToggleGroup, Progress, Collapsible), Radix Colors and Radix Icons, plain CSS files. English only for now. The UI only renders the `HubSnapshot` the Rust backend returns and invokes commands (`src/api.ts` is the single place that calls the backend). See `docs/UI.md` (components, rules, how to check a screen) and `docs/UI-port-brief.md`.
+React 19 + TypeScript with Radix Primitives (Dialog/AlertDialog, Select, Tooltip, Toast, Switch, ToggleGroup, Progress, Collapsible), Radix Colors and Radix Icons, plain CSS files. English only for now. The UI only renders the `HubSnapshot` the Rust backend returns and invokes commands (`src/api.ts` is the single place that calls the backend). See `docs/UI.md` (components, rules, how to check a screen) and `docs/UI-port-brief.md`.
 
 Check the UI without the app: `npm run build && node dev/serve.mjs` serves the production bundle with the Tauri CSP and a fake backend at http://localhost:4173 (`?provider=adspower|manual|gologin`, `fail=1`, `empty=1`, `setup=0`; `window.__csp` lists CSP violations, `window.__log` the invoked commands).
 

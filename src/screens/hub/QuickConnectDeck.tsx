@@ -31,7 +31,7 @@ export function QuickConnectDeck() {
   const t = useT();
   const L = useLocal(DECK_STRINGS);
   const toast = useToast();
-  const { goAdvanced } = useNav();
+  const { go } = useNav();
   const { catalogTz, deckSlotId, setDeckSlotId, deckLocationId } = useSharedUi();
   const [fetchState, setFetchState] = useState<FetchState>(FETCH_IDLE);
 
@@ -129,7 +129,7 @@ export function QuickConnectDeck() {
 
   const connectProfile = async (profileId: string, slot: ProxySlotView | undefined) => {
     if (!slot) {
-      goAdvanced("catalog");
+      go("catalog");
       toast(L.needSlotToast, "info");
       return;
     }
@@ -403,7 +403,7 @@ export function QuickConnectDeck() {
                 className="qc-btn"
                 icon={<PlusIcon />}
                 onClick={() => {
-                  goAdvanced("catalog");
+                  go("catalog");
                   toast(L.placeholderToast, "info");
                 }}
               >
@@ -425,7 +425,7 @@ export function QuickConnectDeck() {
               {locSub}
             </div>
           </div>
-          <Button variant="ghost" size="sm" className="qc-change" title={L.changeTitle} onClick={() => goAdvanced("catalog")}>
+          <Button variant="ghost" size="sm" className="qc-change" title={L.changeTitle} onClick={() => go("catalog")}>
             {L.change}
           </Button>
         </div>
