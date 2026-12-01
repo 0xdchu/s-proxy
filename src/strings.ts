@@ -256,6 +256,10 @@ export interface I18nStrings {
     addProfile: string;
     addNameLabel: string;
     addNamePlaceholder: string;
+    addNameNeedsCountry: string;
+    addCountryLabel: string;
+    suggestLabel: string;
+    suggestShuffle: string;
     addSubmit: string;
     addCancel: string;
     remove: string;
@@ -560,7 +564,11 @@ export const DICTIONARY: Record<UiLanguage, I18nStrings> = {
       providerManual: "Manual",
       addProfile: "+ Add profile",
       addNameLabel: "Profile name",
-      addNamePlaceholder: "Profile name",
+      addNamePlaceholder: "Type a name or pick one below",
+      addNameNeedsCountry: "Choose a country first",
+      addCountryLabel: "Country",
+      suggestLabel: "Suggested names",
+      suggestShuffle: "Show other names",
       addSubmit: "Add",
       addCancel: "Cancel",
       remove: "Delete",
@@ -572,7 +580,7 @@ export const DICTIONARY: Record<UiLanguage, I18nStrings> = {
       copied: "Copied",
       copyFailed: "Couldn't copy. Select the proxy text and copy it by hand.",
       pasteHint: "Paste into AdsPower: Proxy → SOCKS5 → 127.0.0.1 → port {port}",
-      emptyManual: "No profiles yet. Press 'Add profile', type a name and choose a country.",
+      emptyManual: "No profiles yet. Press 'Add profile', choose a country and pick a name.",
       footnoteManual:
         "s-proxy can't tell whether the profile really uses this proxy. After pasting the proxy and opening the profile, check the IP at ipinfo.io. WebRTC: set it to Replace or Disable in AdsPower.",
       stepPrepare: "Preparing",

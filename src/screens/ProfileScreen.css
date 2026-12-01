@@ -17,10 +17,33 @@
 .pf-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-3); }
 
 /* ---------- add form ---------- */
-.pf-add-form { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); padding: var(--space-4) var(--space-5); }
-.pf-add-name { flex: 1 1 220px; min-width: 0; width: auto; }
-.pf-add-country { flex: 0 1 240px; min-width: 160px; }
-.pf-add-actions { display: flex; gap: var(--space-2); margin-left: auto; }
+.pf-add-form {
+  display: grid;
+  grid-template-columns: minmax(180px, 280px) minmax(0, 1fr) auto;
+  grid-template-areas: "country name actions" "suggest suggest suggest";
+  align-items: center;
+  gap: var(--space-3) var(--space-3);
+  padding: var(--space-4) var(--space-5);
+}
+.pf-add-country { grid-area: country; min-width: 0; }
+.pf-add-name { grid-area: name; min-width: 0; }
+.pf-add-field .ui-select, .pf-add-field .ui-input { width: 100%; }
+.pf-add-actions { grid-area: actions; display: flex; gap: var(--space-2); }
+.pf-suggest { grid-area: suggest; display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
+.pf-suggest-label { font-size: var(--text-xs); color: var(--text-2); margin-right: var(--space-1); }
+.pf-chip {
+  font: inherit; font-size: var(--text-sm); color: var(--text);
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: 999px;
+  padding: var(--space-1) var(--space-3); cursor: pointer; min-width: 0; max-width: 100%;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  transition: background-color 150ms var(--ease), border-color 150ms var(--ease);
+}
+.pf-chip:hover { background: var(--accent-soft); border-color: var(--accent); }
+.pf-chip.is-picked { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-text); }
+@media (max-width: 760px) {
+  .pf-add-form { grid-template-columns: minmax(0, 1fr); grid-template-areas: "country" "name" "suggest" "actions"; }
+  .pf-add-actions { justify-content: flex-end; }
+}
 
 /* ---------- list ---------- */
 .pf-list { container-type: inline-size; overflow: hidden; }
