@@ -10,6 +10,10 @@
 //! overrides every rule. Rather than re-implement all of that, any enabled Allow rule that COULD apply to a
 //! process in the AdsPower kernel folder (and is not loopback-only) is reported as overriding.
 //! The evaluation is pure so it can be tested with synthetic plists.
+//!
+//! The file/process probing and the tray watcher only exist on macOS; on other platforms those items
+//! are unused (the pure evaluation and the parsers still compile and are tested everywhere).
+#![cfg_attr(not(target_os = "macos"), allow(dead_code))]
 
 use plist::Value;
 use serde::{Deserialize, Serialize};
@@ -900,10 +904,11 @@ mod tests {
 
     #[test]
     fn kernel_folder_is_under_the_home_directory() {
-        assert_eq!(
-            kernel_dir_for(Path::new("/Users/u")).to_string_lossy(),
-            "/Users/u/Library/Application Support/adspower_global/cwd_global"
-        );
+        // Compare path components, not text: Windows joins with a backslash.
+        let p = kernel_dir_for(Path::new("/Users/u"));
+        assert!(p.starts_with("/Users/u"));
+        assert!(p.ends_with("Library/Application Support/adspower_global/cwd_global"));
+        assert_eq!(p.components().count(), Path::new("/Users/u/Library/Application Support/adspower_global/cwd_global").components().count());
     }
 
     #[test]
