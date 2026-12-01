@@ -16,7 +16,7 @@ export function LinkerScreen() {
   const t = useT();
   const L = useLocal(LINKER_STRINGS);
   const { snapshot, busy, run, applySnapshot } = useHub();
-  const { setTab, goAdvanced } = useNav();
+  const { go } = useNav();
   const toast = useToast();
 
   const provider = snapshot.settings.browserProvider;
@@ -113,7 +113,7 @@ export function LinkerScreen() {
           <CardHeader title={t.gologin.title} actions={providerSwitch} />
           <div className="lk-notice" role="status">
             <p>{L.manualNotice}</p>
-            <Button size="sm" variant="secondary" onClick={() => setTab("profiles")}>
+            <Button size="sm" variant="secondary" onClick={() => go("profiles")}>
               {L.goProfiles}
             </Button>
           </div>
@@ -187,7 +187,7 @@ export function LinkerScreen() {
       {slots.length === 0 && profiles.length > 0 ? (
         <EmptyState
           action={
-            <Button size="sm" variant="secondary" onClick={() => goAdvanced("hub")}>
+            <Button size="sm" variant="secondary" onClick={() => go("hub")}>
               {L.goHub}
             </Button>
           }

@@ -1,15 +1,12 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 
-export type AdvancedTab = "hub" | "status" | "catalog" | "providers" | "linker" | "settings";
-export type PrimaryTab = "profiles" | "advanced";
+/** Every screen is a top-level destination in the rail (no "Advanced" folder). */
+export type Screen = "profiles" | "hub" | "status" | "catalog" | "providers" | "linker" | "settings";
 
 export interface NavValue {
-  tab: PrimaryTab;
-  advanced: AdvancedTab;
-  setTab: (t: PrimaryTab) => void;
-  setAdvanced: (t: AdvancedTab) => void;
-  /** Jump to an Advanced sub-screen from anywhere (e.g. "import .conf" -> settings). */
-  goAdvanced: (t: AdvancedTab) => void;
+  screen: Screen;
+  /** Go to a screen from anywhere (e.g. "import .conf" -> settings). */
+  go: (s: Screen) => void;
 }
 
 const NavContext = createContext<NavValue | null>(null);
@@ -21,15 +18,7 @@ export function useNav(): NavValue {
 }
 
 export function NavProvider({ children }: { children: ReactNode }) {
-  const [tab, setTab] = useState<PrimaryTab>("profiles");
-  const [advanced, setAdvanced] = useState<AdvancedTab>("hub");
-  const goAdvanced = useCallback((t: AdvancedTab) => {
-    setAdvanced(t);
-    setTab("advanced");
-  }, []);
-  const value = useMemo(
-    () => ({ tab, advanced, setTab, setAdvanced, goAdvanced }),
-    [tab, advanced, goAdvanced]
-  );
+  const [screen, go] = useState<Screen>("profiles");
+  const value = useMemo(() => ({ screen, go }), [screen]);
   return <NavContext.Provider value={value}>{children}</NavContext.Provider>;
 }

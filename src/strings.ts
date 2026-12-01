@@ -9,7 +9,18 @@ export interface I18nStrings {
     gologinSync: string;
     settings: string;
     profiles: string;
-    advanced: string;
+  };
+  /** Short labels for the left rail (the rail is 76 px wide). */
+  rail: {
+    profiles: string;
+    proxies: string;
+    security: string;
+    locations: string;
+    providers: string;
+    sync: string;
+    settings: string;
+    mainGroup: string;
+    setupGroup: string;
   };
   header: {
     brandSubtitle: string;
@@ -317,7 +328,17 @@ export const DICTIONARY: Record<UiLanguage, I18nStrings> = {
       gologinSync: "Manual assign",
       settings: "Settings",
       profiles: "Profile",
-      advanced: "Advanced",
+    },
+    rail: {
+      profiles: "Profile",
+      proxies: "Proxies",
+      security: "Security",
+      locations: "Locations",
+      providers: "Providers",
+      sync: "Sync",
+      settings: "Settings",
+      mainGroup: "Main",
+      setupGroup: "Setup",
     },
     header: {
       brandSubtitle: "Surfshark & GoLogin Hybrid Proxy Hub",
