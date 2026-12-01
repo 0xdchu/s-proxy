@@ -115,29 +115,30 @@ pub fn traffic_view(on_since: std::time::Instant, baseline: u64, external_now: u
     TrafficView { level, connections, on_for_secs: elapsed.as_secs() }
 }
 
-/// Identity of a proxy's counters (changes when the tunnel is restarted and gets a new handle).
-fn metrics_id(m: &Arc<crate::proxy_engine::ProxyMetrics>) -> usize {
-    Arc::as_ptr(m) as usize
-}
-
 /// The counters of the proxy listening for the slot on `port`, if it is running.
 pub fn slot_metrics(core: &HubCore, port: u16) -> Option<Arc<crate::proxy_engine::ProxyMetrics>> {
     let slot = core.persisted.slots.iter().find(|s| s.port == port)?;
     Some(Arc::clone(&core.runtimes.get(&slot.id)?.proxy_handle.as_ref()?.metrics))
 }
 
-/// Run a request that s-proxy itself sends through a slot's port (an exit-IP check) and record the
-/// connections it caused as internal, so they never look like the browser's traffic. Any browser
-/// connection that happens during the same few seconds is discounted too: that can only hide
-/// traffic (a false "waiting"), never invent it.
+/// Run a request that s-proxy itself sends through a slot's port (an exit-IP check). While it runs
+/// the port's external count is frozen, and everything accepted meanwhile is booked as internal, so
+/// the check can never look like the browser's traffic (neither while it runs nor afterwards). A real
+/// browser connection in the same window is hidden too: that can only delay or hide traffic, never invent it.
 pub fn counting_internal<R>(metrics: Option<Arc<crate::proxy_engine::ProxyMetrics>>, f: impl FnOnce() -> R) -> R {
-    let before = metrics.as_ref().map(|m| m.total_connections.load(Ordering::Relaxed));
-    let result = f();
-    if let (Some(m), Some(before)) = (metrics, before) {
-        let made = m.total_connections.load(Ordering::Relaxed).saturating_sub(before);
-        m.internal_connections.fetch_add(made, Ordering::Relaxed);
+    struct EndOnDrop(Option<Arc<crate::proxy_engine::ProxyMetrics>>);
+    impl Drop for EndOnDrop {
+        fn drop(&mut self) {
+            if let Some(m) = &self.0 {
+                m.end_internal_check();
+            }
+        }
     }
-    result
+    if let Some(m) = &metrics {
+        m.begin_internal_check();
+    }
+    let _end = EndOnDrop(metrics); // ends the window even if the check panics
+    f()
 }
 
 
@@ -231,7 +232,7 @@ pub fn mark_traffic_if_on(core: &mut HubCore, key: &str, now: std::time::Instant
         return;
     };
     let (external, source) = match slot_metrics(core, port) {
-        Some(m) => (m.external_connections(), metrics_id(&m)),
+        Some(m) => (m.external_connections(), m.id),
         None => (0, 0),
     };
     if let Some(run) = core.profile_runs.get_mut(key) {
@@ -306,7 +307,7 @@ pub fn build_profile_views_at(core: &HubCore, now: std::time::Instant) -> Profil
                     let on_since = r.on_since?;
                     let m = &core.runtimes.get(&s.id)?.proxy_handle.as_ref()?.metrics;
                     // A restarted tunnel has new counters from zero: the old baseline does not apply.
-                    let baseline = if metrics_id(m) == r.traffic_source { r.traffic_baseline } else { 0 };
+                    let baseline = if m.id == r.traffic_source { r.traffic_baseline } else { 0 };
                     Some(traffic_view(on_since, baseline, m.external_connections(), now))
                 })
             } else {
@@ -1391,7 +1392,7 @@ mod tests {
     fn manual_card_shows_traffic_but_the_profile_is_never_called_protected() {
         let t0 = Instant::now();
         let m = metrics_with(7, 0);
-        let run = ProfileRun { on_since: Some(t0), traffic_baseline: 2, traffic_source: Arc::as_ptr(&m) as usize, ..ProfileRun::default() };
+        let run = ProfileRun { on_since: Some(t0), traffic_baseline: 2, traffic_source: m.id, ..ProfileRun::default() };
         let core = manual_traffic_core(RunState::On, Some(m), run);
         let v = build_profile_views_at(&core, t0 + Duration::from_secs(10));
         let t = v.profiles[0].traffic.as_ref().expect("an On manual profile reports traffic");
@@ -1399,7 +1400,7 @@ mod tests {
         assert!(matches!(v.protection.level, ProtectionLevel::Unverified), "traffic seen must not upgrade Manual to protected");
 
         let m = metrics_with(2, 0);
-        let run = ProfileRun { on_since: Some(t0), traffic_baseline: 2, traffic_source: Arc::as_ptr(&m) as usize, ..ProfileRun::default() };
+        let run = ProfileRun { on_since: Some(t0), traffic_baseline: 2, traffic_source: m.id, ..ProfileRun::default() };
         let silent = manual_traffic_core(RunState::On, Some(m), run);
         let v = build_profile_views_at(&silent, t0 + TRAFFIC_GRACE);
         assert_eq!(v.profiles[0].traffic.as_ref().unwrap().level, TrafficLevel::Silent);
@@ -1420,6 +1421,37 @@ mod tests {
         // Manual On but no listener to read counters from: none rather than a guess.
         let run = ProfileRun { on_since: Some(t0), ..ProfileRun::default() };
         assert!(build_profile_views_at(&manual_traffic_core(RunState::On, None, run), t0).profiles[0].traffic.is_none());
+    }
+
+    #[test]
+    fn a_check_in_progress_can_neither_make_the_card_seen_nor_pass_the_proof_of_use() {
+        let t0 = Instant::now();
+        let m = metrics_with(0, 0);
+        let mut core = manual_traffic_core(RunState::On, Some(Arc::clone(&m)), ProfileRun::default());
+        mark_traffic_if_on(&mut core, &run_key(BrowserProvider::Manual, "p1"), t0);
+        let during = counting_internal(Some(Arc::clone(&m)), || {
+            // curl's connections while the check runs (a "Check IP" press during the 25 s wait):
+            m.total_connections.fetch_add(3, Ordering::Relaxed);
+            (slot_connections(&core, 10801), build_profile_views_at(&core, t0 + Duration::from_secs(1)).profiles[0].traffic.clone().unwrap())
+        });
+        assert_eq!(during.0, Some(0), "AdsPower's wait must not see the check's connections");
+        assert_eq!((during.1.level, during.1.connections), (TrafficLevel::Waiting, 0), "card must not turn Seen during a check");
+        // ...and not afterwards either: they were booked as internal.
+        assert_eq!(slot_connections(&core, 10801), Some(0));
+        m.total_connections.fetch_add(1, Ordering::Relaxed); // now the browser
+        assert_eq!(slot_connections(&core, 10801), Some(1));
+    }
+
+    #[test]
+    fn counting_internal_ends_its_window_even_if_the_check_panics() {
+        let m = metrics_with(0, 0);
+        let m2 = Arc::clone(&m);
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            counting_internal(Some(m2), || -> () { panic!("check blew up") })
+        }));
+        assert!(r.is_err());
+        m.total_connections.fetch_add(2, Ordering::Relaxed);
+        assert_eq!(m.external_connections(), 2, "the window must not stay open (frozen) after a panic");
     }
 
     #[test]

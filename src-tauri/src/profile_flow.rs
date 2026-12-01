@@ -402,9 +402,9 @@ pub struct ProfileRun {
     /// Monotonic time the run became On (None until then). `Instant`, so a wall-clock jump
     /// cannot end the grace period early or stretch it.
     pub on_since: Option<std::time::Instant>,
-    /// Identity of the proxy counters the baseline belongs to. A restarted tunnel gets new
+    /// `ProxyMetrics::id` of the counters the baseline belongs to. A restarted tunnel gets new
     /// counters starting at zero; the old baseline must not be applied to them.
-    pub traffic_source: usize,
+    pub traffic_source: u64,
 }
 
 impl Default for ProfileRun {
@@ -509,7 +509,7 @@ pub fn apply_start_result(run: &mut ProfileRun, res: Result<StartOutcome, FlowEr
 
 /// Remember where the external-connection counter stood when the run became On (call right after a
 /// start that ended On). `source` identifies the counters (see `traffic_source`).
-pub fn mark_traffic_start(run: &mut ProfileRun, external_now: u64, source: usize, now: std::time::Instant) {
+pub fn mark_traffic_start(run: &mut ProfileRun, external_now: u64, source: u64, now: std::time::Instant) {
     run.traffic_baseline = external_now;
     run.traffic_source = source;
     run.on_since = Some(now);

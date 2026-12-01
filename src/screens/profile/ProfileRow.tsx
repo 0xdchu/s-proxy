@@ -18,30 +18,28 @@ function StatusLine({ tone, pulse, children, title }: { tone: "neutral" | "succe
 
 /**
  * A hint (not proof) that something connects to this proxy: waiting / seen / silent. Neutral tone on
- * purpose: one connection can be any program, so it is never shown as a success. Outside the
- * status live region (aria-live="off"), so a changing count is not announced on every poll.
+ * purpose: one connection can be any program, so it is never shown as a success. Rendered outside
+ * the status live region, so a changing count is not announced on every poll.
  */
 function TrafficLine({ traffic, t }: { traffic: TrafficView; t: ProfileT }) {
   if (traffic.level === "seen") {
     const count = traffic.connections === 1 ? t.connectionOne : fmt(t.connectionMany, { n: traffic.connections });
     return (
-      <div aria-live="off">
-        <StatusLine tone="neutral" title={t.trafficTip}>
-          {fmt(t.trafficSeen, { count })}
-        </StatusLine>
-      </div>
+      <StatusLine tone="neutral" title={t.trafficTip}>
+        {fmt(t.trafficSeen, { count })}
+      </StatusLine>
     );
   }
   if (traffic.level === "silent") {
     return (
-      <p className="pf-note is-warn" title={t.trafficTip} aria-live="off">
+      <p className="pf-note is-warn" title={t.trafficTip}>
         <ExclamationTriangleIcon aria-hidden="true" />
         <span>{fmt(t.trafficSilent, { secs: traffic.onForSecs })}</span>
       </p>
     );
   }
   return (
-    <p className="pf-note" title={t.trafficTip} aria-live="off">
+    <p className="pf-note" title={t.trafficTip}>
       <InfoCircledIcon aria-hidden="true" />
       <span>{t.trafficWaiting}</span>
     </p>
@@ -217,7 +215,6 @@ export function ProfileRow({
             <span>{t.openManually}</span>
           </p>
         ) : null}
-        {p.traffic ? <TrafficLine traffic={p.traffic} t={t} /> : null}
       </>
     );
     actions = (
@@ -285,8 +282,11 @@ export function ProfileRow({
           picker
         )}
       </div>
-      <div className="pf-status" aria-live="polite">
-        {status}
+      <div className="pf-statuscol">
+        <div className="pf-status" aria-live="polite">
+          {status}
+        </div>
+        {p.traffic && p.state === "on" ? <TrafficLine traffic={p.traffic} t={t} /> : null}
       </div>
       <div className="pf-actions">{actions}</div>
     </div>
