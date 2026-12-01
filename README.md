@@ -45,6 +45,10 @@ curl -fsSL https://github.com/0xdchu/s-proxy/releases/latest/download/install.sh
 
 The script (`scripts/install-macos.sh`) downloads the latest DMG, copies the app to `/Applications` and verifies its signature. It never uses `sudo`. Pin a version with `S_PROXY_VERSION=1.6.0`. Quit s-proxy first if it is running. Windows: use the `.exe`/`.msi` on the release page.
 
+## Hard block with a firewall (recommended on macOS)
+
+s-proxy verifies the tunnel before a profile opens but cannot force the browser to use it. To make a wrong proxy setting produce *no connection* instead of a leak, restrict the AdsPower browser kernel to loopback with a per-app firewall. Step-by-step for LuLu, with the evidence level and a test you must run: `docs/firewall-lulu.md`.
+
 ## UI stack
 
 React 19 + TypeScript with Radix Primitives (Dialog/AlertDialog, Select, Tooltip, Toast, Switch, ToggleGroup, Progress, Collapsible), Radix Colors and Radix Icons, plain CSS files. English only for now. The UI only renders the `HubSnapshot` the Rust backend returns and invokes commands (`src/api.ts` is the single place that calls the backend). See `docs/UI.md` (components, rules, how to check a screen) and `docs/UI-port-brief.md`.
