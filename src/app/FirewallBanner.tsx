@@ -23,7 +23,7 @@ function dismissedBefore(): boolean {
  */
 export function FirewallBanner() {
   const t = useT().firewall;
-  const { view, checking, recheck } = useFirewallGuard();
+  const { view, checking, optedIn, recheck } = useFirewallGuard();
   const toast = useToast();
   const [hidden, setHidden] = useState(dismissedBefore);
 
@@ -31,12 +31,17 @@ export function FirewallBanner() {
 
   const guide = () => openExternal(FIREWALL_GUIDE_URL).catch((err) => toast(String(err), "error"));
   const again = (
-    <Button size="sm" variant="secondary" loading={checking} onClick={recheck}>
+    <Button size="sm" variant="secondary" loading={checking} onClick={() => recheck(true)}>
       {checking ? t.checking : t.checkAgain}
     </Button>
   );
 
-  if (view.level === "problem") {
+  // "Not set up yet" is a quiet hint for someone who never used the block, but a problem for someone
+  // whose block was active before and has now disappeared.
+  const problems = view.level === "not_configured" && optedIn ? (["block_rule_missing"] as const) : view.problems;
+  const isProblem = view.level === "problem" || (view.level === "not_configured" && optedIn);
+
+  if (isProblem) {
     return (
       <Card className="fw-banner is-problem" role="alert">
         <ExclamationTriangleIcon className="fw-icon" aria-hidden="true" width={20} height={20} />
@@ -44,7 +49,7 @@ export function FirewallBanner() {
           <h2 className="fw-title">{t.problemTitle}</h2>
           <p className="fw-text">{t.problemIntro}</p>
           <ul className="fw-list">
-            {view.problems.map((p) => (
+            {problems.map((p) => (
               <li key={p}>{t.problems[p]}</li>
             ))}
           </ul>
@@ -69,12 +74,12 @@ export function FirewallBanner() {
     );
   }
 
-  if (view.level === "not_installed") {
+  if (view.level === "not_installed" || view.level === "not_configured") {
     if (hidden) return null;
     return (
       <div className="fw-line" role="status">
         <InfoCircledIcon aria-hidden="true" />
-        <span>{t.notInstalled}</span>
+        <span>{view.level === "not_installed" ? t.notInstalled : t.notConfigured}</span>
         <Button size="sm" variant="secondary" onClick={() => void guide()}>
           {t.learnMore}
         </Button>

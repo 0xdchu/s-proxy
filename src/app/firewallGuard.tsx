@@ -5,14 +5,26 @@ import type { FirewallGuardView } from "../types";
 interface GuardValue {
   /** null until the first answer arrives. */
   view: FirewallGuardView | null;
+  /** True only while a check the user asked for runs (background checks never flip UI labels). */
   checking: boolean;
-  recheck: () => void;
+  /** The guard reported "active" at least once on this Mac: the user does use the hard block. */
+  optedIn: boolean;
+  recheck: (manual?: boolean) => void;
 }
 
 const GuardContext = createContext<GuardValue | null>(null);
 
 const EVERY_MS = 15_000;
+const OPTED_IN_KEY = "sproxy.firewall.optedIn";
 const UNKNOWN: FirewallGuardView = { level: "unknown", problems: [], kernelDir: "" };
+
+function readOptedIn(): boolean {
+  try {
+    return window.localStorage.getItem(OPTED_IN_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
 
 export function useFirewallGuard(): GuardValue {
   const v = useContext(GuardContext);
@@ -22,19 +34,32 @@ export function useFirewallGuard(): GuardValue {
 
 /**
  * One read-only check shared by every screen: on start, every 15 s while the window is visible,
- * and when it regains focus. A failed call is shown as "unknown", never as "active".
+ * and when it regains focus. A failed call is shown as "unknown", never as "active". Once the
+ * guard has reported "active" we remember it (localStorage), so a block rule that later vanishes
+ * is shown as a problem instead of the quiet "not set up yet" hint.
  */
 export function FirewallGuardProvider({ children }: { children: ReactNode }) {
   const [view, setView] = useState<FirewallGuardView | null>(null);
   const [checking, setChecking] = useState(false);
+  const [optedIn, setOptedIn] = useState(readOptedIn);
   const inFlight = useRef(false); // never overlap checks
 
-  const recheck = useCallback(() => {
+  const recheck = useCallback((manual = false) => {
     if (inFlight.current) return;
     inFlight.current = true;
-    setChecking(true);
+    if (manual) setChecking(true);
     firewallGuardStatus()
-      .then(setView)
+      .then((v) => {
+        setView(v);
+        if (v.level === "active") {
+          try {
+            window.localStorage.setItem(OPTED_IN_KEY, "1");
+          } catch {
+            /* private window: remembered for this session only */
+          }
+          setOptedIn(true);
+        }
+      })
       .catch(() => setView(UNKNOWN))
       .finally(() => {
         inFlight.current = false;
@@ -55,6 +80,6 @@ export function FirewallGuardProvider({ children }: { children: ReactNode }) {
     };
   }, [recheck]);
 
-  const value = useMemo(() => ({ view, checking, recheck }), [view, checking, recheck]);
+  const value = useMemo(() => ({ view, checking, optedIn, recheck }), [view, checking, optedIn, recheck]);
   return <GuardContext.Provider value={value}>{children}</GuardContext.Provider>;
 }

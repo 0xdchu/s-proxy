@@ -74,8 +74,9 @@
         const kernelDir = "/Users/me/Library/Application Support/adspower_global/cwd_global";
         const views = {
           active: { level: "active", problems: [], kernelDir },
-          problem: { level: "problem", problems: ["filter_not_enabled", "block_rule_missing"], kernelDir },
-          problem1: { level: "problem", problems: ["lulu_not_running"], kernelDir },
+          problem: { level: "problem", problems: ["filter_not_enabled", "allow_rule_overrides"], kernelDir },
+          problem1: { level: "problem", problems: ["extension_not_running"], kernelDir },
+          not_configured: { level: "not_configured", problems: [], kernelDir },
           unknown: { level: "unknown", problems: [], kernelDir: "" },
           not_installed: { level: "not_installed", problems: [], kernelDir: "" },
           na: { level: "not_applicable", problems: [], kernelDir: "" },

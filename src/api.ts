@@ -54,8 +54,8 @@ export const api = {
 
 export type Api = typeof api;
 
-/** Open a URL in the system browser (never inside the app webview). */
 /** Read-only check of the LuLu hard block (docs/firewall-lulu.md). Not part of HubSnapshot. */
 export const firewallGuardStatus = () => invoke<FirewallGuardView>("firewall_guard_status");
 
+/** Open a URL in the system browser (never inside the app webview). */
 export const openExternal = (url: string): Promise<void> => tauriOpenUrl(url);

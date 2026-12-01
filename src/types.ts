@@ -278,15 +278,17 @@ export interface CreateSlotPayload {
 }
 
 // ---- firewall guard (macOS: is the LuLu hard block in force?) ----
-export type GuardLevel = "active" | "problem" | "unknown" | "not_installed" | "not_applicable";
+export type GuardLevel = "active" | "problem" | "unknown" | "not_configured" | "not_installed" | "not_applicable";
 export type GuardProblem =
-  | "lulu_not_running"
   | "extension_not_running"
   | "lulu_disabled"
   | "filter_not_enabled"
-  | "block_rule_missing"
+  | "allow_list_active"
   | "block_rule_disabled"
-  | "allow_rule_overrides";
+  | "block_rule_temporary"
+  | "allow_rule_overrides"
+  /** Never sent by the backend: shown when a block rule that was once active has disappeared. */
+  | "block_rule_missing";
 export interface FirewallGuardView {
   level: GuardLevel;
   problems: GuardProblem[];
