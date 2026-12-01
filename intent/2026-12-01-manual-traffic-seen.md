@@ -15,6 +15,7 @@ AdsPower profiles are proven at start (a new connection on the slot's port withi
 - The baseline (external count) is taken when the run becomes On, in `finish_start`, under the same hub lock as the state change.
 - A restarted tunnel gets new counters from zero; the baseline remembers the counters' unique id (`ProxyMetrics::id`, from a global counter, not an address that could be reused) and is ignored for new ones.
 - The grace period uses the monotonic clock (`Instant`), not the wall clock.
+- Known limit: if the tunnel restarts while a "Check IP" is running, that check's later attempts reach the new listener and can show a brief false "seen" on the card (the AdsPower wait is unaffected: new counters start below its baseline).
 - Connections made before turn-on (a browser that was already open) are folded into the baseline and not counted; such a profile can show "silent" until it connects again.
 - It is evidence, not proof: one connection can be AdsPower's "Check proxy" button, and it says nothing about WebRTC/DNS or other connections. The UI says so in a tooltip. It never turns Manual into "protected"; the protection level is unchanged.
 - Silent is a warning only. It does not stop anything, change the protection level or touch the tunnel.
