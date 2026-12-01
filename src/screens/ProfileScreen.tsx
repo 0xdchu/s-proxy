@@ -242,6 +242,7 @@ export function ProfileScreen() {
         <AddForm
           t={t}
           countries={countries}
+          existingNames={profiles.map((p) => p.name)}
           name={draftName}
           country={draftCountry}
           busy={addBusy}

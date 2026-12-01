@@ -28,6 +28,7 @@ export interface SelectFieldProps {
   id?: string;
   className?: string;
   size?: "sm" | "md";
+  autoFocus?: boolean;
 }
 
 /** Radix Select styled for the app. Native-like typeahead; keyboard accessible. */
@@ -41,12 +42,13 @@ export function SelectField({
   className,
   size = "md",
   id,
+  autoFocus,
   ...aria
 }: SelectFieldProps) {
   const all: SelectGroup[] = groups ?? [{ options: options ?? [] }];
   return (
     <Select.Root value={value} onValueChange={onValueChange} disabled={disabled}>
-      <Select.Trigger id={id} className={`ui-select ui-select-${size} ${className ?? ""}`} aria-label={aria["aria-label"]} aria-describedby={aria["aria-describedby"]}>
+      <Select.Trigger id={id} autoFocus={autoFocus} className={`ui-select ui-select-${size} ${className ?? ""}`} aria-label={aria["aria-label"]} aria-describedby={aria["aria-describedby"]}>
         <Select.Value placeholder={placeholder} />
         <Select.Icon className="ui-select-chevron">
           <ChevronDownIcon />
