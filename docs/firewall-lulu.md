@@ -77,10 +77,19 @@ Add two **Allow** rules for the same path, remote port `*`: address `127.0.0.1`,
 
 The browser kernel's launcher refuses to run outside AdsPower (exit 255), and a copied system `curl` is killed by macOS (exit 137), so neither tests anything. Compile a tiny program that tries one TCP connect, put it in a temporary subfolder of `cwd_global`, run it, then delete the folder: connecting to `127.0.0.1` must succeed and connecting to an internet IP must fail (`Bad file descriptor`). Compare with a normal process (for example `python3`) that must still connect. Do not conclude anything from a run that exits without output.
 
+## s-proxy warns you when the block is not in force (macOS)
+
+The Profile and Security screens show a banner built from LuLu's own files (read-only): LuLu's firewall extension running, LuLu not switched off, the macOS network filter approved, a permanent block rule for the AdsPower kernel folder, no allow list, and no Allow rule that could override the block. It is a **configuration check, not a live test**: it can miss a LuLu option it does not model, so keep running test 1. If you never added the block rule you only get a dismissible hint.
+
+What the guard does **not** see (LuLu behaviours it cannot model, so "on" can still be wrong; this is why test 1 stays the proof):
+- LuLu lets **every** flow through while another macOS user is the console user (fast user switching), and when it cannot inspect a process it fails open.
+- It does not model every rule LuLu can hold. To stay safe it counts any enabled Allow rule that could reach the browser against you (a program inside the folder, a rule stored under the browser's signing key, a parent folder, a global rule with a specific address or port, any "process + kids" rule, a regex address), so it can warn about rules that would in fact do nothing.
+- If you had the block working and LuLu, the rule or the AdsPower folder later disappears, the banner turns into a warning. That memory lives in the app's browser storage (not in `state.json`), so clearing it, or a different build of the app, makes the guard forget that you relied on the block and show only the quiet hint.
+
 ## What this does not cover
 
 - Only this Mac, and only while LuLu runs with its extension **and** network filter approved. If LuLu is quit, disabled (menu "Disable"), or the filter permission is revoked, nothing is blocked. Before running real profiles, repeat test 1.
 - `AdsPower Global.app` itself is left unblocked (it needs the internet for its account and API); it does not browse the web for profiles.
 - Other browsers, and other apps on the Mac, are not affected.
 - "Allow localhost" lets the browser reach any local service, not just s-proxy's ports.
-- DNS: with a SOCKS5 proxy the browser sends hostnames to the proxy; the block rule additionally stops the browser's own DNS (UDP) from leaving the Mac.
+- DNS: with a SOCKS5 proxy the browser sends hostnames to the proxy, so it needs no local DNS. LuLu's "Allow DNS traffic" setting is on by default and lets the system resolver's DNS through on behalf of a blocked program, so the block does not stop every DNS query; turn that setting off if you want it strict (untested here).

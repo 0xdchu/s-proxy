@@ -69,6 +69,21 @@
     async invoke(cmd, a) {
       log.push(cmd + (a ? " " + JSON.stringify(a) : ""));
       await new Promise((r) => setTimeout(r, 120));
+      if (cmd === "firewall_guard_status") {
+        const g = q.get("guard") || "active";
+        const kernelDir = "/Users/me/Library/Application Support/adspower_global/cwd_global";
+        const views = {
+          active: { level: "active", problems: [], kernelDir },
+          problem: { level: "problem", problems: ["filter_not_enabled", "allow_rule_overrides"], kernelDir },
+          problem1: { level: "problem", problems: ["extension_not_running"], kernelDir },
+          not_configured: { level: "not_configured", problems: [], kernelDir },
+          unknown: { level: "unknown", problems: [], kernelDir: "" },
+          not_installed: { level: "not_installed", problems: [], kernelDir: "" },
+          na: { level: "not_applicable", problems: [], kernelDir: "" },
+          problem_overrides: { level: "problem", problems: ["allow_rule_overrides"], kernelDir },
+        };
+        return views[g] || views.active;
+      }
       const Ls = list();
       switch (cmd) {
         case "fetch_browser_profiles": if (provider === "adspower" && FAIL) throw "Cannot reach AdsPower Local API at http://127.0.0.1:50325. Open the AdsPower app and make sure the Local API is enabled (AdsPower only offers it on paid plans)."; break;

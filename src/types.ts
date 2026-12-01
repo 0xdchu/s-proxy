@@ -276,3 +276,24 @@ export interface CreateSlotPayload {
   adapterHint: string | null;
   autoStart: boolean;
 }
+
+// ---- firewall guard (macOS: is the LuLu hard block in force?) ----
+export type GuardLevel = "active" | "problem" | "unknown" | "not_configured" | "not_installed" | "not_applicable";
+export type GuardProblem =
+  | "extension_not_running"
+  | "lulu_disabled"
+  | "filter_not_enabled"
+  | "allow_list_active"
+  | "block_rule_disabled"
+  | "block_rule_temporary"
+  | "allow_rule_overrides"
+  /** Never sent by the backend: shown instead of a quiet hint when the user relied on the block before. */
+  | "block_rule_missing"
+  | "lulu_missing"
+  | "kernel_folder_missing";
+export interface FirewallGuardView {
+  level: GuardLevel;
+  problems: GuardProblem[];
+  /** The AdsPower kernel folder the block rule must cover; "" when not applicable. */
+  kernelDir: string;
+}

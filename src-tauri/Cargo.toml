@@ -1,6 +1,6 @@
 [package]
 name = "s_proxy"
-version = "1.8.0"
+version = "1.9.0"
 description = "Local Hybrid VPN Proxy Hub for Surfshark and GoLogin"
 authors = ["0xdchu <211609259+0xdchu@users.noreply.github.com>"]
 edition = "2021"
@@ -19,6 +19,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "time", "sync", "macros", "process"] }
 socket2 = { version = "0.6", features = ["all"] }
+plist = "1"
 
 [lints.rust]
 unsafe_code = "deny"

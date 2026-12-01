@@ -3,6 +3,7 @@ import { PlusIcon, ReloadIcon } from "@radix-ui/react-icons";
 import { api, openExternal } from "../api";
 import { useHub } from "../app/store";
 import { useNav } from "../app/nav";
+import { FirewallBanner } from "../app/FirewallBanner";
 import { fmt, useLocal, useT } from "../i18n";
 import { settingsPayloadFrom } from "../lib/settingsPayload";
 import type { BrowserProvider, HubSnapshot } from "../types";
@@ -196,6 +197,8 @@ export function ProfileScreen() {
         <h1 className="pf-title">{t.title}</h1>
         <ProtectionPill snapshot={snapshot} t={t} />
       </header>
+
+      <FirewallBanner />
 
       {!setup.ready ? (
         <Checklist

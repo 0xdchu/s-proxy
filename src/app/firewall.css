@@ -1,0 +1,13 @@
+/* Firewall guard banner. Prefix fw-. Tokens only. */
+.fw-banner { display: flex; gap: var(--space-3); align-items: flex-start; padding: var(--space-4) var(--space-5); }
+.fw-banner.is-problem { background: var(--warn-bg); border-color: var(--warn); }
+.fw-icon { flex: none; color: var(--warn-text); margin-top: 2px; }
+.fw-body { min-width: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.fw-title { font-size: var(--text-md); font-weight: 700; color: var(--warn-text); margin: 0; }
+.fw-text { margin: 0; font-size: var(--text-sm); }
+.fw-list { margin: 0; padding-left: var(--space-5); display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--text-sm); }
+.fw-actions { display: flex; gap: var(--space-2); flex-wrap: wrap; margin-top: var(--space-1); }
+.fw-line { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-3); font-size: var(--text-xs); color: var(--text-2); }
+.fw-line svg { flex: none; }
+.fw-line > span { flex: 1 1 260px; min-width: 0; }
+.fw-line.is-unknown { color: var(--warn-text); }
