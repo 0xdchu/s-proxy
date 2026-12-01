@@ -49,7 +49,13 @@
   const card = (p) => { const si = p.state === "preparing" ? Math.max(1, STEPS.indexOf(p.step) + 1) : 0;
     return { provider, id: p.id, name: p.name, countryCode: p.cc, serverLabel: p.cc ? `${cname[p.cc]} - City` : "", proxyUri: p.cc ? `socks5://127.0.0.1:${p.port}` : "", port: p.port, state: p.state, step: p.state === "preparing" ? p.step : null,
       stepIndex: si, stepTotal: p.state === "preparing" ? STEPS.length : 0, exit: p.state === "on" ? { exitIp: "84.17.46.12", country: p.cc, city: "City", latencyMs: 41, ispKnown: true } : null, error: p.error || null,
-      canOpenAuto: provider === "adspower", opened: provider === "adspower" && p.state === "on" }; };
+      canOpenAuto: provider === "adspower", opened: provider === "adspower" && p.state === "on", traffic: provider !== "adspower" && p.state === "on" ? traffic(p) : null }; };
+  // ?traffic=seen (default: waiting 6 s, then seen) | silent (never, flips to silent after 10 s) | waiting (never leaves waiting)
+  const TRAFFIC = q.get("traffic") || "seen";
+  const traffic = (p) => { const s = Math.floor((Date.now() - (p.onAt || Date.now())) / 1000);
+    if (TRAFFIC === "waiting" || (TRAFFIC === "silent" && s < 10)) return { level: "waiting", connections: 0, onForSecs: s };
+    if (TRAFFIC === "silent") return { level: "silent", connections: 0, onForSecs: s };
+    return s < 6 ? { level: "waiting", connections: 0, onForSecs: s } : { level: "seen", connections: 3 + Math.floor(s / 4), onForSecs: s }; };
   const snap = () => { const Ls = list(); const on = Ls.filter((p) => p.state === "on").length;
     const browser = provider === "manual" ? { provider, state: "ok", message: "" } : FAIL ? { provider, state: "error", message: "Cannot reach AdsPower Local API (AdsPower only offers it on paid plans)" } : { provider, state: "ok", message: "" };
     return { hostIspIp: "14.187.231.221", surfsharkAdapter: adapters[1], adapters, slots, locationsCount: locations.length, locations, providers,
@@ -71,7 +77,7 @@
         case "set_profile_country": { const p = Ls.find((x) => x.id === a.profileId); if (p) p.cc = a.countryCode; break; }
         case "add_manual_profile": { if (!a.name.trim()) throw "Enter a profile name"; manual.push({ id: "m" + (manual.length + 1), name: a.name.trim(), cc: a.countryCode, state: "off", port: 10810 + manual.length }); break; }
         case "remove_manual_profile": manual = manual.filter((x) => x.id !== a.profileId); break;
-        case "start_profile": { const p = Ls.find((x) => x.id === a.profileId); if (p) { p.state = "preparing"; let i = 0; p.step = STEPS[0]; const t = setInterval(() => { i++; if (i >= STEPS.length) { clearInterval(t); p.state = "on"; p.step = null; } else p.step = STEPS[i]; }, 800); } break; }
+        case "start_profile": { const p = Ls.find((x) => x.id === a.profileId); if (p) { p.state = "preparing"; let i = 0; p.step = STEPS[0]; const t = setInterval(() => { i++; if (i >= STEPS.length) { clearInterval(t); p.state = "on"; p.step = null; p.onAt = Date.now(); } else p.step = STEPS[i]; }, 800); } break; }
         case "stop_profile": { const p = Ls.find((x) => x.id === a.profileId); if (p) { p.state = "off"; p.step = null; p.error = null; } break; }
         case "toggle_slot": { const s = slots.find((x) => x.id === a.slotId); if (s) { s.status = a.start ? "running" : "stopped"; } break; }
         case "start_all_slots": slots.forEach((s) => (s.status = "running")); break;

@@ -38,11 +38,77 @@ pub enum UpstreamConfig {
     },
 }
 
+/// Source of `ProxyMetrics::id`: never reused, unlike a freed allocation's address.
+static NEXT_METRICS_ID: AtomicU64 = AtomicU64::new(1);
+
+/// While s-proxy sends its own requests through a port (an exit-IP check), connections cannot be told
+/// apart by origin. So the external count is frozen for the whole window, and everything accepted
+/// during it is booked as internal when the last overlapping check ends.
 #[derive(Debug, Default)]
+struct CheckWindow {
+    depth: usize,
+    start_total: u64,
+}
+
+#[derive(Debug)]
 pub struct ProxyMetrics {
+    /// Unique per proxy listener (a restarted tunnel gets a new one); see `profile_runtime::traffic_view`.
+    pub id: u64,
     pub active_connections: AtomicUsize,
     pub total_connections: AtomicU64,
     pub bytes_transferred: AtomicU64,
+    /// Connections accepted during s-proxy's own checks (also in `total_connections`).
+    pub internal_connections: AtomicU64,
+    check_window: std::sync::Mutex<CheckWindow>,
+}
+
+impl Default for ProxyMetrics {
+    fn default() -> Self {
+        Self {
+            id: NEXT_METRICS_ID.fetch_add(1, Ordering::Relaxed),
+            active_connections: AtomicUsize::new(0),
+            total_connections: AtomicU64::new(0),
+            bytes_transferred: AtomicU64::new(0),
+            internal_connections: AtomicU64::new(0),
+            check_window: std::sync::Mutex::new(CheckWindow::default()),
+        }
+    }
+}
+
+impl ProxyMetrics {
+    fn window(&self) -> std::sync::MutexGuard<'_, CheckWindow> {
+        self.check_window.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Connections that are not s-proxy's own checks (the browser's, or any other program's).
+    /// Frozen while a check of ours is running: nothing accepted during it can show up as external
+    /// until it is over, and then it is booked as internal. That can only hide traffic, never invent it.
+    pub fn external_connections(&self) -> u64 {
+        let w = self.window();
+        let total = if w.depth > 0 { w.start_total } else { self.total_connections.load(Ordering::Relaxed) };
+        total.saturating_sub(self.internal_connections.load(Ordering::Relaxed))
+    }
+
+    /// An s-proxy check starts sending requests through this port. Pair with `end_internal_check`.
+    pub fn begin_internal_check(&self) {
+        let mut w = self.window();
+        if w.depth == 0 {
+            w.start_total = self.total_connections.load(Ordering::Relaxed);
+        }
+        w.depth += 1;
+    }
+
+    pub fn end_internal_check(&self) {
+        let mut w = self.window();
+        if w.depth == 0 {
+            return;
+        }
+        w.depth -= 1;
+        if w.depth == 0 {
+            let made = self.total_connections.load(Ordering::Relaxed).saturating_sub(w.start_total);
+            self.internal_connections.fetch_add(made, Ordering::Relaxed);
+        }
+    }
 }
 
 pub struct RunningProxyHandle {
@@ -54,6 +120,15 @@ pub struct RunningProxyHandle {
 impl RunningProxyHandle {
     pub fn stop(&self) {
         let _ = self.shutdown_tx.send(true);
+    }
+}
+
+#[cfg(test)]
+impl RunningProxyHandle {
+    /// A handle with no listener behind it, only counters (for tests that read metrics).
+    pub fn for_test(metrics: Arc<ProxyMetrics>) -> Self {
+        let (shutdown_tx, _rx) = watch::channel(false);
+        Self { listen_addr: SocketAddr::from(([127, 0, 0, 1], 0)), shutdown_tx, metrics }
     }
 }
 
@@ -875,6 +950,57 @@ mod tests {
             );
         }
         let _ = (tcp_sock, udp_sock);
+    }
+
+    #[tokio::test]
+    async fn accepting_a_connection_counts_it_and_internal_ones_are_subtracted() {
+        let upstream = UpstreamConfig::UpstreamSocks5 {
+            proxy_addr: SocketAddr::from(([127, 0, 0, 1], 9)),
+            ipv6_leak_block: true,
+        };
+        let proxy = match start_proxy_listener(Ipv4Addr::LOCALHOST, 0, upstream).await {
+            Ok(p) => p,
+            Err(e) => panic!("proxy listener should start: {e}"),
+        };
+        assert_eq!(proxy.metrics.external_connections(), 0);
+        let _client = TcpStream::connect(proxy.listen_addr).await.expect("connect to the listener");
+        for _ in 0..100 {
+            if proxy.metrics.total_connections.load(Ordering::Relaxed) == 1 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert_eq!(proxy.metrics.total_connections.load(Ordering::Relaxed), 1);
+        assert_eq!(proxy.metrics.external_connections(), 1);
+        proxy.stop();
+    }
+
+    #[test]
+    fn external_count_is_frozen_during_a_check_and_the_window_is_booked_as_internal() {
+        let m = ProxyMetrics::default();
+        m.total_connections.store(4, Ordering::Relaxed);
+        assert_eq!(m.external_connections(), 4);
+        m.begin_internal_check();
+        m.total_connections.fetch_add(3, Ordering::Relaxed); // curl's connections, or anyone's
+        assert_eq!(m.external_connections(), 4, "frozen: nothing accepted during the check is external");
+        m.begin_internal_check(); // an overlapping second check
+        m.total_connections.fetch_add(2, Ordering::Relaxed);
+        m.end_internal_check();
+        assert_eq!(m.external_connections(), 4, "still frozen while one check is running");
+        m.end_internal_check();
+        assert_eq!(m.internal_connections.load(Ordering::Relaxed), 5, "the whole window is booked once, not twice");
+        assert_eq!(m.external_connections(), 4, "and it stays hidden afterwards");
+        m.total_connections.fetch_add(1, Ordering::Relaxed); // a later browser connection
+        assert_eq!(m.external_connections(), 5);
+        m.end_internal_check(); // unbalanced end must not underflow or panic
+        assert_eq!(m.external_connections(), 5);
+    }
+
+    #[test]
+    fn every_metrics_object_has_its_own_id() {
+        let a = ProxyMetrics::default();
+        let b = ProxyMetrics::default();
+        assert_ne!(a.id, b.id);
     }
 
     #[tokio::test]

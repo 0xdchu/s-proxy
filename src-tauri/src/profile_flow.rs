@@ -396,6 +396,15 @@ pub struct ProfileRun {
     pub port: u16,
     pub opened: bool,
     pub cancel: Arc<AtomicBool>,
+    /// External connections (not s-proxy's own checks) the slot's proxy had accepted when the
+    /// run became On; only later ones count as the profile's.
+    pub traffic_baseline: u64,
+    /// Monotonic time the run became On (None until then). `Instant`, so a wall-clock jump
+    /// cannot end the grace period early or stretch it.
+    pub on_since: Option<std::time::Instant>,
+    /// `ProxyMetrics::id` of the counters the baseline belongs to. A restarted tunnel gets new
+    /// counters starting at zero; the old baseline must not be applied to them.
+    pub traffic_source: u64,
 }
 
 impl Default for ProfileRun {
@@ -409,6 +418,9 @@ impl Default for ProfileRun {
             port: 0,
             opened: false,
             cancel: Arc::new(AtomicBool::new(false)),
+            traffic_baseline: 0,
+            on_since: None,
+            traffic_source: 0,
         }
     }
 }
@@ -495,7 +507,18 @@ pub fn apply_start_result(run: &mut ProfileRun, res: Result<StartOutcome, FlowEr
     }
 }
 
+/// Remember where the external-connection counter stood when the run became On (call right after a
+/// start that ended On). `source` identifies the counters (see `traffic_source`).
+pub fn mark_traffic_start(run: &mut ProfileRun, external_now: u64, source: u64, now: std::time::Instant) {
+    run.traffic_baseline = external_now;
+    run.traffic_source = source;
+    run.on_since = Some(now);
+}
+
 pub fn apply_stop_result(run: &mut ProfileRun, res: Result<(), FlowError>) {
+    run.on_since = None;
+    run.traffic_baseline = 0;
+    run.traffic_source = 0;
     run.step = None;
     run.exit = None;
     run.opened = false;
@@ -1095,6 +1118,25 @@ mod tests {
         assert!(!any_run_active(&runs), "an errored run is not active");
         assert!(begin_run(&mut runs, "adspower:p1").is_ok(), "retry is allowed after reconcile");
         assert!(any_run_active(&runs), "a starting run is active");
+    }
+
+    #[test]
+    fn traffic_start_is_marked_on_and_cleared_on_stop_and_restart() {
+        let mut runs = HashMap::new();
+        let key = run_key(BrowserProvider::Manual, "p1");
+        begin_run(&mut runs, &key).unwrap();
+        assert!(runs[&key].on_since.is_none(), "a starting run has no traffic window yet");
+        let run = runs.get_mut(&key).unwrap();
+        let t0 = std::time::Instant::now();
+        mark_traffic_start(run, 7, 0xABC, t0);
+        assert_eq!((run.traffic_baseline, run.traffic_source, run.on_since), (7, 0xABC, Some(t0)));
+        apply_stop_result(run, Ok(()));
+        assert_eq!((run.traffic_baseline, run.traffic_source), (0, 0));
+        assert!(run.on_since.is_none(), "stop clears the window");
+        mark_traffic_start(run, 9, 0xDEF, t0);
+        run.state = RunState::Error;
+        begin_run(&mut runs, &key).unwrap();
+        assert!(runs[&key].on_since.is_none() && runs[&key].traffic_baseline == 0, "a retry starts a fresh window");
     }
 
     #[test]

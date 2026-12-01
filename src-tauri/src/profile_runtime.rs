@@ -13,9 +13,9 @@ use crate::gologin::{
     check_slot_egress_blocking, detect_host_isp_ip_with_interface_blocking, EgressCheckResult, LeakStatus,
 };
 use crate::profile_flow::{
-    apply_start_result, apply_stop_result, begin_run, build_country_options, choose_slot, reconcile_dead_tunnel,
-    request_cancel, should_close_browser,
-    resolve_server, run_key, run_start, run_stop, step_position, CountryOption, EgressInfo, ErrorKind,
+    apply_start_result, apply_stop_result, begin_run, build_country_options, choose_slot, mark_traffic_start,
+    reconcile_dead_tunnel, request_cancel, should_close_browser,
+    resolve_server, run_key, run_start, run_stop, step_position, CountryOption, EgressInfo, ErrorKind, StartOutcome,
     FlowEnv, FlowError, FlowStep, RunState, ServerCandidate, SlotChoice, SlotInfo, Tunnel, Verify,
 };
 use crate::providers::VpnProvider;
@@ -69,7 +69,78 @@ pub struct ProfileCardView {
     pub error: Option<FlowError>,
     pub can_open_auto: bool,
     pub opened: bool,
+    /// Evidence that the profile's browser talks to this tunnel. Only for a profile that is On
+    /// and that s-proxy cannot open itself (Manual, GoLogin); None otherwise.
+    pub traffic: Option<TrafficView>,
 }
+
+/// How long a freshly turned-on profile may stay quiet before we call it silent.
+pub const TRAFFIC_GRACE: std::time::Duration = std::time::Duration::from_secs(30);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TrafficLevel {
+    /// On for less than the grace period, nothing seen yet.
+    Waiting,
+    /// At least one connection reached this proxy port since the profile was turned on.
+    Seen,
+    /// Grace period over and still nothing: the profile may not be using this proxy.
+    Silent,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrafficView {
+    pub level: TrafficLevel,
+    /// Connections accepted on the port since the profile was turned on (s-proxy's own checks
+    /// excluded). Any local program counts: this is a hint, not proof about the browser.
+    pub connections: u64,
+    /// Seconds since the profile was turned on.
+    pub on_for_secs: u64,
+}
+
+/// Pure: classify the traffic on a slot's port since the run became On.
+/// `external_now` is the proxy's external-connection count now; below the baseline (counters
+/// reset) counts as zero. `now` earlier than `on_since` counts as zero elapsed time.
+pub fn traffic_view(on_since: std::time::Instant, baseline: u64, external_now: u64, now: std::time::Instant) -> TrafficView {
+    let connections = external_now.saturating_sub(baseline);
+    let elapsed = now.saturating_duration_since(on_since);
+    let level = if connections > 0 {
+        TrafficLevel::Seen
+    } else if elapsed < TRAFFIC_GRACE {
+        TrafficLevel::Waiting
+    } else {
+        TrafficLevel::Silent
+    };
+    TrafficView { level, connections, on_for_secs: elapsed.as_secs() }
+}
+
+/// The counters of the proxy listening for the slot on `port`, if it is running.
+pub fn slot_metrics(core: &HubCore, port: u16) -> Option<Arc<crate::proxy_engine::ProxyMetrics>> {
+    let slot = core.persisted.slots.iter().find(|s| s.port == port)?;
+    Some(Arc::clone(&core.runtimes.get(&slot.id)?.proxy_handle.as_ref()?.metrics))
+}
+
+/// Run a request that s-proxy itself sends through a slot's port (an exit-IP check). While it runs
+/// the port's external count is frozen, and everything accepted meanwhile is booked as internal, so
+/// the check can never look like the browser's traffic (neither while it runs nor afterwards). A real
+/// browser connection in the same window is hidden too: that can only delay or hide traffic, never invent it.
+pub fn counting_internal<R>(metrics: Option<Arc<crate::proxy_engine::ProxyMetrics>>, f: impl FnOnce() -> R) -> R {
+    struct EndOnDrop(Option<Arc<crate::proxy_engine::ProxyMetrics>>);
+    impl Drop for EndOnDrop {
+        fn drop(&mut self) {
+            if let Some(m) = &self.0 {
+                m.end_internal_check();
+            }
+        }
+    }
+    if let Some(m) = &metrics {
+        m.begin_internal_check();
+    }
+    let _end = EndOnDrop(metrics); // ends the window even if the check panics
+    f()
+}
+
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -138,7 +209,42 @@ fn linked_slot<'a>(
     })
 }
 
+/// Apply a finished start to its run and, if it ended On, mark where the traffic counter stands.
+/// One function, one lock: the state change and the baseline cannot be separated by a connection.
+pub fn finish_start(core: &mut HubCore, key: &str, mut res: Result<StartOutcome, FlowError>, now: std::time::Instant) {
+    if let Some(run) = core.profile_runs.get_mut(key) {
+        // A crash is attributed to the step it died in, not to the first one.
+        if let (Err(e), Some(last)) = (&mut res, run.step) {
+            if e.kind == ErrorKind::Internal {
+                e.step = last;
+            }
+        }
+        apply_start_result(run, res);
+    }
+    mark_traffic_if_on(core, key, now);
+}
+
+/// After a start result has been applied: if the run is On, remember where the external-connection
+/// counter stands (s-proxy's own verification is internal and already excluded). Done under the
+/// same hub lock as the state change, so no browser connection can fall between the two.
+pub fn mark_traffic_if_on(core: &mut HubCore, key: &str, now: std::time::Instant) {
+    let Some(port) = core.profile_runs.get(key).filter(|r| r.state == RunState::On).map(|r| r.port) else {
+        return;
+    };
+    let (external, source) = match slot_metrics(core, port) {
+        Some(m) => (m.external_connections(), m.id),
+        None => (0, 0),
+    };
+    if let Some(run) = core.profile_runs.get_mut(key) {
+        mark_traffic_start(run, external, source, now);
+    }
+}
+
 pub fn build_profile_views(core: &HubCore) -> ProfileViews {
+    build_profile_views_at(core, std::time::Instant::now())
+}
+
+pub fn build_profile_views_at(core: &HubCore, now: std::time::Instant) -> ProfileViews {
     let settings = &core.persisted.settings;
     let provider = settings.browser_provider;
     let can_open = provider.can_open_auto();
@@ -196,6 +302,18 @@ pub fn build_profile_views(core: &HubCore) -> ProfileViews {
                 }
             }
 
+            let traffic = if state == RunState::On && !can_open {
+                run.zip(slot).and_then(|(r, s)| {
+                    let on_since = r.on_since?;
+                    let m = &core.runtimes.get(&s.id)?.proxy_handle.as_ref()?.metrics;
+                    // A restarted tunnel has new counters from zero: the old baseline does not apply.
+                    let baseline = if m.id == r.traffic_source { r.traffic_baseline } else { 0 };
+                    Some(traffic_view(on_since, baseline, m.external_connections(), now))
+                })
+            } else {
+                None
+            };
+
             let (step_index, step_total) = step.map(|s| step_position(s, can_open)).unwrap_or((0, 0));
             ProfileCardView {
                 provider,
@@ -213,6 +331,7 @@ pub fn build_profile_views(core: &HubCore) -> ProfileViews {
                 error,
                 can_open_auto: can_open,
                 opened: run.is_some_and(|r| r.opened) && state == RunState::On,
+                traffic,
             }
         })
         .collect();
@@ -405,11 +524,10 @@ pub fn verdict_from(egress: EgressCheckResult, isp_known: bool) -> Verify {
     }
 }
 
-/// Connections accepted so far on the running slot listening on `port`; None if not running.
+/// Connections accepted so far on the running slot listening on `port`, not counting s-proxy's
+/// own checks (so pressing "Check IP" cannot pass for the browser); None if not running.
 fn slot_connections(core: &HubCore, port: u16) -> Option<u64> {
-    let slot = core.persisted.slots.iter().find(|s| s.port == port)?;
-    let handle = core.runtimes.get(&slot.id)?.proxy_handle.as_ref()?;
-    Some(handle.metrics.total_connections.load(Ordering::Relaxed))
+    Some(slot_metrics(core, port)?.external_connections())
 }
 
 pub struct RealEnv {
@@ -489,8 +607,8 @@ impl FlowEnv for RealEnv {
     }
 
     async fn verify_egress(&self, port: u16) -> Verify {
-        let (host_isp_ip, isp_ipv4) = match self.lock() {
-            Ok(g) => (g.host_isp_ip.clone(), g.primary_isp_ipv4().map(|i| i.to_string())),
+        let (host_isp_ip, isp_ipv4, metrics) = match self.lock() {
+            Ok(g) => (g.host_isp_ip.clone(), g.primary_isp_ipv4().map(|i| i.to_string()), slot_metrics(&g, port)),
             Err(e) => return Verify::Failed(e),
         };
         let joined = tokio::task::spawn_blocking(move || {
@@ -498,7 +616,8 @@ impl FlowEnv for RealEnv {
             // and a stale value would hide a leak. The cache is only a fallback for comparison.
             let fresh = detect_host_isp_ip_with_interface_blocking(isp_ipv4.as_deref());
             let isp = fresh.clone().or(host_isp_ip);
-            let egress = check_slot_egress_blocking(port, isp.as_deref());
+            // s-proxy's own check goes through the slot's port: record it as internal.
+            let egress = counting_internal(metrics, || check_slot_egress_blocking(port, isp.as_deref()));
             (fresh, isp, egress)
         })
         .await;
@@ -819,17 +938,9 @@ pub async fn start_profile(
     let hub_task = Arc::clone(&hub);
     tauri::async_runtime::spawn(async move {
         let (run_env, pid) = (Arc::clone(&env), profile_id);
-        let mut res = guarded(async move { run_start(&*run_env, &pid, &country).await }, FlowStep::Preflight).await;
+        let res = guarded(async move { run_start(&*run_env, &pid, &country).await }, FlowStep::Preflight).await;
         let mut g = lock_recovering(&hub_task);
-        if let Some(run) = g.profile_runs.get_mut(&env.key) {
-            // A crash is attributed to the step it died in, not to the first one.
-            if let (Err(e), Some(last)) = (&mut res, run.step) {
-                if e.kind == ErrorKind::Internal {
-                    e.step = last;
-                }
-            }
-            apply_start_result(run, res);
-        }
+        finish_start(&mut g, &env.key, res, std::time::Instant::now());
     });
 
     let guard = hub.lock().map_err(|_| "State lock poisoned".to_string())?;
@@ -1144,6 +1255,211 @@ mod tests {
         let core = core_with_one_run(RunState::On, None);
         assert_eq!(slot_connections(&core, 10801), None, "no proxy handle in this fake runtime");
         assert_eq!(slot_connections(&core, 9999), None);
+    }
+
+    // ----- traffic seen (profiles the app cannot open) -----
+
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn traffic_is_waiting_then_silent_when_nothing_arrives() {
+        let t0 = Instant::now();
+        let v = traffic_view(t0, 4, 4, t0 + Duration::from_secs(5));
+        assert_eq!((v.level, v.connections, v.on_for_secs), (TrafficLevel::Waiting, 0, 5));
+        let v = traffic_view(t0, 4, 4, t0 + TRAFFIC_GRACE - Duration::from_millis(1));
+        assert_eq!(v.level, TrafficLevel::Waiting, "still inside the grace period");
+        let v = traffic_view(t0, 4, 4, t0 + TRAFFIC_GRACE);
+        assert_eq!((v.level, v.connections), (TrafficLevel::Silent, 0), "grace over, still nothing");
+    }
+
+    #[test]
+    fn traffic_seen_counts_connections_since_turn_on_and_stays_seen() {
+        let t0 = Instant::now();
+        let v = traffic_view(t0, 3, 8, t0 + Duration::from_secs(52));
+        assert_eq!((v.level, v.connections, v.on_for_secs), (TrafficLevel::Seen, 5, 52));
+        let v = traffic_view(t0, 3, 8, t0 + Duration::from_secs(9_000));
+        assert_eq!(v.level, TrafficLevel::Seen, "a quiet browser is not an alarm");
+    }
+
+    #[test]
+    fn traffic_survives_a_counter_reset_and_a_clock_before_turn_on() {
+        let t0 = Instant::now();
+        // Counter below the baseline: zero, never a wrapped huge number.
+        let v = traffic_view(t0, 10, 2, t0 + Duration::from_secs(5));
+        assert_eq!((v.level, v.connections), (TrafficLevel::Waiting, 0));
+        // `now` before `on_since`: zero elapsed, no panic.
+        let v = traffic_view(t0 + Duration::from_secs(10), 0, 1, t0);
+        assert_eq!((v.level, v.on_for_secs), (TrafficLevel::Seen, 0));
+    }
+
+    fn metrics_with(total: u64, internal: u64) -> Arc<crate::proxy_engine::ProxyMetrics> {
+        let m = Arc::new(crate::proxy_engine::ProxyMetrics::default());
+        m.total_connections.store(total, Ordering::Relaxed);
+        m.internal_connections.store(internal, Ordering::Relaxed);
+        m
+    }
+
+    fn manual_traffic_core(state: RunState, m: Option<Arc<crate::proxy_engine::ProxyMetrics>>, run: ProfileRun) -> HubCore {
+        let own = wg_slot("slot-10801", 10801, "MY", "my-a", "p1", BrowserProvider::Manual);
+        let mut core = core_with(vec![loc("my-a", "MY", "Malaysia", 3)], vec![own]);
+        core.persisted.settings.browser_provider = BrowserProvider::Manual;
+        let mut rt = running_runtime();
+        rt.proxy_handle = m.map(crate::proxy_engine::RunningProxyHandle::for_test);
+        core.runtimes.insert("slot-10801".into(), rt);
+        let known = EgressInfo { exit_ip: "84.17.46.12".into(), isp_known: true, ..Default::default() };
+        core.profile_runs.insert(
+            run_key(BrowserProvider::Manual, "p1"),
+            ProfileRun { state, exit: Some(known), port: 10801, ..run },
+        );
+        core
+    }
+
+    #[test]
+    fn baseline_is_taken_after_s_proxy_own_verification_and_excludes_it() {
+        // Verification made 3 connections (all internal): total 3, internal 3 -> external 0.
+        let m = metrics_with(3, 3);
+        let mut core = manual_traffic_core(RunState::On, Some(Arc::clone(&m)), ProfileRun::default());
+        let t0 = Instant::now();
+        mark_traffic_if_on(&mut core, &run_key(BrowserProvider::Manual, "p1"), t0);
+
+        let card = |core: &HubCore, now| build_profile_views_at(core, now).profiles[0].traffic.clone().unwrap();
+        assert_eq!(card(&core, t0 + Duration::from_secs(1)).level, TrafficLevel::Waiting);
+
+        // The user presses "Check IP" (2 connections, recorded as internal): still nothing from the browser.
+        let _ = counting_internal(Some(Arc::clone(&m)), || m.total_connections.fetch_add(2, Ordering::Relaxed));
+        let v = card(&core, t0 + TRAFFIC_GRACE + Duration::from_secs(1));
+        assert_eq!((v.level, v.connections), (TrafficLevel::Silent, 0), "s-proxy's own check must not look like the browser");
+
+        // The browser connects twice.
+        m.total_connections.fetch_add(2, Ordering::Relaxed);
+        let v = card(&core, t0 + TRAFFIC_GRACE + Duration::from_secs(2));
+        assert_eq!((v.level, v.connections), (TrafficLevel::Seen, 2));
+    }
+
+    #[test]
+    fn finish_start_marks_the_baseline_only_when_the_start_ended_on() {
+        let key = run_key(BrowserProvider::Manual, "p1");
+        let ok = || StartOutcome {
+            port: 10801,
+            server_id: "my-a".into(),
+            server_label: "Malaysia".into(),
+            egress: EgressInfo { exit_ip: "84.17.46.12".into(), isp_known: true, ..Default::default() },
+            opened: false,
+        };
+        // Preparing run whose verification made 3 internal connections, then the start succeeds.
+        let m = metrics_with(3, 3);
+        let mut core = manual_traffic_core(RunState::Preparing, Some(Arc::clone(&m)), ProfileRun::default());
+        let t0 = Instant::now();
+        finish_start(&mut core, &key, Ok(ok()), t0);
+        let run = &core.profile_runs[&key];
+        assert_eq!(run.state, RunState::On);
+        assert_eq!((run.traffic_baseline, run.on_since), (0, Some(t0)), "external count at turn-on is 0: verification is internal");
+        m.total_connections.fetch_add(1, Ordering::Relaxed); // the browser
+        let v = build_profile_views_at(&core, t0 + Duration::from_secs(2)).profiles[0].traffic.clone().unwrap();
+        assert_eq!((v.level, v.connections), (TrafficLevel::Seen, 1));
+
+        // A failed start leaves no traffic window.
+        let mut failed = manual_traffic_core(RunState::Preparing, Some(metrics_with(3, 3)), ProfileRun::default());
+        finish_start(&mut failed, &key, Err(FlowError::new(FlowStep::VerifyIp, ErrorKind::IpLeak, "x")), t0);
+        assert_eq!(failed.profile_runs[&key].state, RunState::Error);
+        assert!(failed.profile_runs[&key].on_since.is_none());
+    }
+
+    #[test]
+    fn a_restarted_tunnel_does_not_hide_the_browsers_first_connections() {
+        let t0 = Instant::now();
+        let old = metrics_with(9, 0);
+        let mut core = manual_traffic_core(RunState::On, Some(old), ProfileRun::default());
+        mark_traffic_if_on(&mut core, &run_key(BrowserProvider::Manual, "p1"), t0); // baseline 9 on the old counters
+        // Watchdog restart: a new proxy handle with fresh counters; the browser reconnects 3 times.
+        let fresh = metrics_with(3, 0);
+        core.runtimes.get_mut("slot-10801").unwrap().proxy_handle = Some(crate::proxy_engine::RunningProxyHandle::for_test(fresh));
+        let v = build_profile_views_at(&core, t0 + Duration::from_secs(60)).profiles[0].traffic.clone().unwrap();
+        assert_eq!((v.level, v.connections), (TrafficLevel::Seen, 3), "baseline 9 must not apply to the new counters");
+    }
+
+    #[test]
+    fn mark_traffic_does_nothing_unless_the_run_is_on() {
+        let m = metrics_with(5, 0);
+        for st in [RunState::Off, RunState::Preparing, RunState::Error] {
+            let mut core = manual_traffic_core(st, Some(Arc::clone(&m)), ProfileRun::default());
+            mark_traffic_if_on(&mut core, &run_key(BrowserProvider::Manual, "p1"), Instant::now());
+            assert!(core.profile_runs[&run_key(BrowserProvider::Manual, "p1")].on_since.is_none(), "{st:?}");
+        }
+    }
+
+    #[test]
+    fn manual_card_shows_traffic_but_the_profile_is_never_called_protected() {
+        let t0 = Instant::now();
+        let m = metrics_with(7, 0);
+        let run = ProfileRun { on_since: Some(t0), traffic_baseline: 2, traffic_source: m.id, ..ProfileRun::default() };
+        let core = manual_traffic_core(RunState::On, Some(m), run);
+        let v = build_profile_views_at(&core, t0 + Duration::from_secs(10));
+        let t = v.profiles[0].traffic.as_ref().expect("an On manual profile reports traffic");
+        assert_eq!((t.level, t.connections), (TrafficLevel::Seen, 5));
+        assert!(matches!(v.protection.level, ProtectionLevel::Unverified), "traffic seen must not upgrade Manual to protected");
+
+        let m = metrics_with(2, 0);
+        let run = ProfileRun { on_since: Some(t0), traffic_baseline: 2, traffic_source: m.id, ..ProfileRun::default() };
+        let silent = manual_traffic_core(RunState::On, Some(m), run);
+        let v = build_profile_views_at(&silent, t0 + TRAFFIC_GRACE);
+        assert_eq!(v.profiles[0].traffic.as_ref().unwrap().level, TrafficLevel::Silent);
+        assert!(matches!(v.protection.level, ProtectionLevel::Unverified), "silent is a warning only: protection level unchanged");
+    }
+
+    #[test]
+    fn traffic_only_for_an_on_profile_the_app_cannot_open() {
+        let t0 = Instant::now();
+        for st in [RunState::Off, RunState::Preparing, RunState::Error] {
+            let run = ProfileRun { on_since: Some(t0), ..ProfileRun::default() };
+            let v = build_profile_views_at(&manual_traffic_core(st, Some(metrics_with(9, 0)), run), t0);
+            assert!(v.profiles[0].traffic.is_none(), "{st:?} must not report traffic");
+        }
+        // AdsPower (can open, already proven at start): none even when On.
+        let v = build_profile_views_at(&core_with_one_run(RunState::On, None), t0);
+        assert!(v.profiles[0].traffic.is_none());
+        // Manual On but no listener to read counters from: none rather than a guess.
+        let run = ProfileRun { on_since: Some(t0), ..ProfileRun::default() };
+        assert!(build_profile_views_at(&manual_traffic_core(RunState::On, None, run), t0).profiles[0].traffic.is_none());
+    }
+
+    #[test]
+    fn a_check_in_progress_can_neither_make_the_card_seen_nor_pass_the_proof_of_use() {
+        let t0 = Instant::now();
+        let m = metrics_with(0, 0);
+        let mut core = manual_traffic_core(RunState::On, Some(Arc::clone(&m)), ProfileRun::default());
+        mark_traffic_if_on(&mut core, &run_key(BrowserProvider::Manual, "p1"), t0);
+        let during = counting_internal(Some(Arc::clone(&m)), || {
+            // curl's connections while the check runs (a "Check IP" press during the 25 s wait):
+            m.total_connections.fetch_add(3, Ordering::Relaxed);
+            (slot_connections(&core, 10801), build_profile_views_at(&core, t0 + Duration::from_secs(1)).profiles[0].traffic.clone().unwrap())
+        });
+        assert_eq!(during.0, Some(0), "AdsPower's wait must not see the check's connections");
+        assert_eq!((during.1.level, during.1.connections), (TrafficLevel::Waiting, 0), "card must not turn Seen during a check");
+        // ...and not afterwards either: they were booked as internal.
+        assert_eq!(slot_connections(&core, 10801), Some(0));
+        m.total_connections.fetch_add(1, Ordering::Relaxed); // now the browser
+        assert_eq!(slot_connections(&core, 10801), Some(1));
+    }
+
+    #[test]
+    fn counting_internal_ends_its_window_even_if_the_check_panics() {
+        let m = metrics_with(0, 0);
+        let m2 = Arc::clone(&m);
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            counting_internal(Some(m2), || -> () { panic!("check blew up") })
+        }));
+        assert!(r.is_err());
+        m.total_connections.fetch_add(2, Ordering::Relaxed);
+        assert_eq!(m.external_connections(), 2, "the window must not stay open (frozen) after a panic");
+    }
+
+    #[test]
+    fn slot_connections_ignores_s_proxy_own_checks() {
+        let mut core = manual_traffic_core(RunState::On, Some(metrics_with(10, 4)), ProfileRun::default());
+        assert_eq!(slot_connections(&core, 10801), Some(6), "AdsPower's proof-of-use must not count Check IP either");
+        core.runtimes.get_mut("slot-10801").unwrap().proxy_handle = None;
+        assert_eq!(slot_connections(&core, 10801), None);
     }
 
     fn egress(status: LeakStatus, msg: &str) -> EgressCheckResult {
