@@ -65,6 +65,7 @@ export function useHub(): HubContextValue {
 }
 
 const FAST_MS = 700; // some profile is starting
+const TRAFFIC_MS = 1500; // a profile is on and waiting for its first traffic: the answer arrives soon
 const SLOW_MS = 5000; // some profile is on: notice a tunnel that died
 
 export function HubProvider({ children }: { children: ReactNode }) {
@@ -115,6 +116,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
   const pollMs = useMemo(() => {
     if (!snapshot) return 0;
     if (snapshot.profiles.some((p) => p.state === "preparing")) return FAST_MS;
+    if (snapshot.profiles.some((p) => p.traffic?.level === "waiting")) return TRAFFIC_MS;
     if (snapshot.profiles.some((p) => p.state === "on")) return SLOW_MS;
     return 0;
   }, [snapshot]);

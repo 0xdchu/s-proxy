@@ -3,7 +3,7 @@ import { CopyIcon, ExclamationTriangleIcon, InfoCircledIcon } from "@radix-ui/re
 import { api } from "../../api";
 import { useHub } from "../../app/store";
 import { fmt } from "../../i18n";
-import type { CountryOption, ProfileCardView } from "../../types";
+import type { CountryOption, ProfileCardView, TrafficView } from "../../types";
 import { Button, CodeChip, Dot, SelectField, StepProgress, Tip, useConfirm, useToast } from "../../ui";
 import { errorCopy, providerName, type ProfileT } from "./copy";
 
@@ -13,6 +13,40 @@ function StatusLine({ tone, pulse, children, title }: { tone: "neutral" | "succe
       <Dot tone={tone} pulse={pulse} />
       <span className="pf-stat-text">{children}</span>
     </div>
+  );
+}
+
+function agoText(secs: number, t: ProfileT): string {
+  if (secs < 5) return t.agoNow;
+  if (secs < 60) return fmt(t.agoSeconds, { n: secs });
+  if (secs < 3600) return fmt(t.agoMinutes, { n: Math.floor(secs / 60) });
+  return fmt(t.agoHours, { n: Math.floor(secs / 3600) });
+}
+
+/** Evidence (not proof) that the browser reaches the tunnel: waiting / seen / silent. */
+function TrafficLine({ traffic, t }: { traffic: TrafficView; t: ProfileT }) {
+  if (traffic.level === "seen") {
+    const count = traffic.connections === 1 ? t.connectionOne : fmt(t.connectionMany, { n: traffic.connections });
+    const ago = traffic.lastSeenSecs === null ? t.agoNow : agoText(traffic.lastSeenSecs, t);
+    return (
+      <StatusLine tone="success" title={t.trafficTip}>
+        {fmt(t.trafficSeen, { count, ago })}
+      </StatusLine>
+    );
+  }
+  if (traffic.level === "silent") {
+    return (
+      <p className="pf-note is-warn" title={t.trafficTip}>
+        <ExclamationTriangleIcon aria-hidden="true" />
+        <span>{fmt(t.trafficSilent, { secs: traffic.onForSecs })}</span>
+      </p>
+    );
+  }
+  return (
+    <p className="pf-note" title={t.trafficTip}>
+      <InfoCircledIcon aria-hidden="true" />
+      <span>{t.trafficWaiting}</span>
+    </p>
   );
 }
 
@@ -185,6 +219,7 @@ export function ProfileRow({
             <span>{t.openManually}</span>
           </p>
         ) : null}
+        {p.traffic ? <TrafficLine traffic={p.traffic} t={t} /> : null}
       </>
     );
     actions = (

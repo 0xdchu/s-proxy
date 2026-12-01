@@ -211,6 +211,19 @@ export interface ProfileCardView {
   error: FlowError | null;
   canOpenAuto: boolean;
   opened: boolean;
+  /** Evidence the browser talks to this tunnel. Only for an On profile s-proxy cannot open (Manual, GoLogin). */
+  traffic: TrafficView | null;
+}
+
+export type TrafficLevel = "waiting" | "seen" | "silent";
+
+export interface TrafficView {
+  level: TrafficLevel;
+  /** Connections accepted since the profile was turned on (s-proxy's own check excluded). */
+  connections: number;
+  /** Seconds since the latest of those connections; null while there is none. */
+  lastSeenSecs: number | null;
+  onForSecs: number;
 }
 
 export interface CountryOption {

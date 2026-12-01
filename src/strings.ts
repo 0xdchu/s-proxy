@@ -278,6 +278,16 @@ export interface I18nStrings {
     removeConfirmBody: string;
     removeCancel: string;
     removeTip: string;
+    trafficWaiting: string;
+    trafficSeen: string;
+    trafficSilent: string;
+    trafficTip: string;
+    connectionOne: string;
+    connectionMany: string;
+    agoNow: string;
+    agoSeconds: string;
+    agoMinutes: string;
+    agoHours: string;
     copyProxy: string;
     copied: string;
     copyFailed: string;
@@ -597,13 +607,24 @@ export const DICTIONARY: Record<UiLanguage, I18nStrings> = {
       removeConfirmBody: "This only removes the profile from s-proxy. The profile in AdsPower is not deleted. Remember to change that profile's proxy in AdsPower: this port may be reused by another profile of the same country.",
       removeCancel: "Cancel",
       removeTip: "Delete this profile (nothing is deleted in AdsPower)",
+      trafficWaiting: "Waiting for traffic. Open the profile; it should use the proxy above.",
+      trafficSeen: "Traffic seen: {count} through the tunnel, last seen {ago}",
+      trafficSilent: "No traffic for {secs} s. Is the profile open and set to the proxy above?",
+      trafficTip:
+        "Connections that reached this tunnel since you turned it on, not counting s-proxy's own check. It shows the profile talks to this proxy, not that everything does: WebRTC, DNS and other connections are not covered. AdsPower's Check proxy button also counts.",
+      connectionOne: "1 connection",
+      connectionMany: "{n} connections",
+      agoNow: "just now",
+      agoSeconds: "{n} s ago",
+      agoMinutes: "{n} min ago",
+      agoHours: "{n} h ago",
       copyProxy: "Copy proxy",
       copied: "Copied",
       copyFailed: "Couldn't copy. Select the proxy text and copy it by hand.",
       pasteHint: "Paste into AdsPower: Proxy → SOCKS5 → 127.0.0.1 → port {port}",
       emptyManual: "No profiles yet. Press 'Add profile', choose a country and pick a name.",
       footnoteManual:
-        "s-proxy can't tell whether the profile really uses this proxy. After pasting the proxy and opening the profile, check the IP at ipinfo.io. WebRTC: set it to Replace or Disable in AdsPower.",
+        "s-proxy shows whether connections reach the tunnel, but it cannot prove the profile uses it for everything. After pasting the proxy and opening the profile, check the IP at ipinfo.io. WebRTC: set it to Replace or Disable in AdsPower.",
       stepPrepare: "Preparing",
       retry: "Try again",
       setupKeyOk: "Surfshark key found",

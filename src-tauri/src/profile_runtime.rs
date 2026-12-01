@@ -13,12 +13,13 @@ use crate::gologin::{
     check_slot_egress_blocking, detect_host_isp_ip_with_interface_blocking, EgressCheckResult, LeakStatus,
 };
 use crate::profile_flow::{
-    apply_start_result, apply_stop_result, begin_run, build_country_options, choose_slot, reconcile_dead_tunnel,
-    request_cancel, should_close_browser,
+    apply_start_result, apply_stop_result, begin_run, build_country_options, choose_slot, mark_traffic_start,
+    reconcile_dead_tunnel, request_cancel, should_close_browser, ProfileRun,
     resolve_server, run_key, run_start, run_stop, step_position, CountryOption, EgressInfo, ErrorKind,
     FlowEnv, FlowError, FlowStep, RunState, ServerCandidate, SlotChoice, SlotInfo, Tunnel, Verify,
 };
 use crate::providers::VpnProvider;
+use crate::proxy_engine::unix_ms_now;
 use crate::settings::{
     save_state_to_path, state_file_path, validate_slots, ProxySlotConfig, SlotMode, DEFAULT_MAX_PORT,
 };
@@ -69,6 +70,53 @@ pub struct ProfileCardView {
     pub error: Option<FlowError>,
     pub can_open_auto: bool,
     pub opened: bool,
+    /// Evidence that the profile's browser talks to this tunnel. Only for a profile that is On
+    /// and that s-proxy cannot open itself (Manual, GoLogin); None otherwise.
+    pub traffic: Option<TrafficView>,
+}
+
+/// How long a freshly turned-on profile may stay quiet before we call it silent.
+pub const TRAFFIC_GRACE_MS: u64 = 30_000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TrafficLevel {
+    /// On for less than the grace period, nothing seen yet.
+    Waiting,
+    /// At least one connection reached the tunnel since the profile was turned on.
+    Seen,
+    /// Grace period over and still nothing: the profile may not be using this proxy.
+    Silent,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrafficView {
+    pub level: TrafficLevel,
+    /// Connections accepted since the profile was turned on (s-proxy's own check excluded).
+    pub connections: u64,
+    /// Seconds since the latest of those connections (None while none).
+    pub last_seen_secs: Option<u64>,
+    /// Seconds since the profile was turned on.
+    pub on_for_secs: u64,
+}
+
+/// Pure: classify the traffic seen on a slot since the run became On.
+/// `total` / `last_ms` are the proxy's counters now; a total below the baseline (tunnel restarted)
+/// counts as zero, and a last-connection time at or before turn-on is ignored.
+pub fn traffic_view(run: &ProfileRun, total: u64, last_ms: u64, now_ms: u64) -> Option<TrafficView> {
+    let on_since = run.on_since_ms?;
+    let connections = total.saturating_sub(run.traffic_baseline);
+    let on_for_ms = now_ms.saturating_sub(on_since);
+    let last_seen_secs = (connections > 0 && last_ms > on_since).then(|| now_ms.saturating_sub(last_ms) / 1000);
+    let level = if connections > 0 {
+        TrafficLevel::Seen
+    } else if on_for_ms < TRAFFIC_GRACE_MS {
+        TrafficLevel::Waiting
+    } else {
+        TrafficLevel::Silent
+    };
+    Some(TrafficView { level, connections, last_seen_secs, on_for_secs: on_for_ms / 1000 })
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -139,6 +187,10 @@ fn linked_slot<'a>(
 }
 
 pub fn build_profile_views(core: &HubCore) -> ProfileViews {
+    build_profile_views_at(core, unix_ms_now())
+}
+
+pub fn build_profile_views_at(core: &HubCore, now_ms: u64) -> ProfileViews {
     let settings = &core.persisted.settings;
     let provider = settings.browser_provider;
     let can_open = provider.can_open_auto();
@@ -196,6 +248,20 @@ pub fn build_profile_views(core: &HubCore) -> ProfileViews {
                 }
             }
 
+            let traffic = if state == RunState::On && !can_open {
+                run.zip(slot).and_then(|(r, s)| {
+                    let m = &core.runtimes.get(&s.id)?.proxy_handle.as_ref()?.metrics;
+                    traffic_view(
+                        r,
+                        m.total_connections.load(Ordering::Relaxed),
+                        m.last_connection_ms.load(Ordering::Relaxed),
+                        now_ms,
+                    )
+                })
+            } else {
+                None
+            };
+
             let (step_index, step_total) = step.map(|s| step_position(s, can_open)).unwrap_or((0, 0));
             ProfileCardView {
                 provider,
@@ -213,6 +279,7 @@ pub fn build_profile_views(core: &HubCore) -> ProfileViews {
                 error,
                 can_open_auto: can_open,
                 opened: run.is_some_and(|r| r.opened) && state == RunState::On,
+                traffic,
             }
         })
         .collect();
@@ -830,6 +897,14 @@ pub async fn start_profile(
             }
             apply_start_result(run, res);
         }
+        // Mark where the traffic counter stands now that the run is On (the borrow of `run` ended).
+        let on_port = g.profile_runs.get(&env.key).filter(|r| r.state == RunState::On).map(|r| r.port);
+        if let Some(port) = on_port {
+            let connections = slot_connections(&g, port).unwrap_or(0);
+            if let Some(run) = g.profile_runs.get_mut(&env.key) {
+                mark_traffic_start(run, connections, unix_ms_now());
+            }
+        }
     });
 
     let guard = hub.lock().map_err(|_| "State lock poisoned".to_string())?;
@@ -1144,6 +1219,108 @@ mod tests {
         let core = core_with_one_run(RunState::On, None);
         assert_eq!(slot_connections(&core, 10801), None, "no proxy handle in this fake runtime");
         assert_eq!(slot_connections(&core, 9999), None);
+    }
+
+    // ----- traffic seen (profiles the app cannot open) -----
+
+    fn run_on_since(on_since: u64, baseline: u64) -> ProfileRun {
+        ProfileRun { state: RunState::On, on_since_ms: Some(on_since), traffic_baseline: baseline, ..ProfileRun::default() }
+    }
+
+    #[test]
+    fn traffic_is_waiting_then_silent_when_nothing_arrives() {
+        let run = run_on_since(1_000_000, 4);
+        let t = traffic_view(&run, 4, 999_000, 1_005_000).unwrap();
+        assert_eq!((t.level, t.connections, t.last_seen_secs, t.on_for_secs), (TrafficLevel::Waiting, 0, None, 5));
+        let t = traffic_view(&run, 4, 999_000, 1_000_000 + TRAFFIC_GRACE_MS - 1).unwrap();
+        assert_eq!(t.level, TrafficLevel::Waiting, "still inside the grace period");
+        let t = traffic_view(&run, 4, 999_000, 1_000_000 + TRAFFIC_GRACE_MS).unwrap();
+        assert_eq!((t.level, t.connections), (TrafficLevel::Silent, 0), "grace over, still nothing");
+    }
+
+    #[test]
+    fn s_proxy_own_verification_connections_do_not_count_as_traffic() {
+        // total == baseline: the only connections are the ones counted before the run became On.
+        let t = traffic_view(&run_on_since(1_000_000, 3), 3, 999_500, 1_010_000).unwrap();
+        assert_eq!((t.level, t.connections), (TrafficLevel::Waiting, 0));
+    }
+
+    #[test]
+    fn traffic_seen_counts_connections_since_turn_on_and_reports_last_seen() {
+        let t = traffic_view(&run_on_since(1_000_000, 3), 8, 1_040_000, 1_052_500).unwrap();
+        assert_eq!((t.level, t.connections, t.last_seen_secs, t.on_for_secs), (TrafficLevel::Seen, 5, Some(12), 52));
+        // Seen stays seen however long ago (a quiet browser is not an alarm).
+        let t = traffic_view(&run_on_since(1_000_000, 3), 8, 1_040_000, 9_000_000).unwrap();
+        assert_eq!(t.level, TrafficLevel::Seen);
+    }
+
+    #[test]
+    fn traffic_survives_a_counter_reset_and_clock_skew_without_panicking_or_false_seen() {
+        // Tunnel restarted: the counter went below the baseline -> zero, never a wrapped huge number.
+        let t = traffic_view(&run_on_since(1_000_000, 10), 2, 1_001_000, 1_005_000).unwrap();
+        assert_eq!((t.level, t.connections), (TrafficLevel::Waiting, 0));
+        // The clock moved backwards: no underflow.
+        let t = traffic_view(&run_on_since(1_000_000, 0), 1, 1_000_500, 900_000).unwrap();
+        assert_eq!((t.level, t.on_for_secs), (TrafficLevel::Seen, 0));
+        // A "last connection" at or before turn-on is not reported as the browser's.
+        let t = traffic_view(&run_on_since(1_000_000, 0), 1, 1_000_000, 1_002_000).unwrap();
+        assert_eq!((t.level, t.last_seen_secs), (TrafficLevel::Seen, None));
+        // Never marked On: nothing to say.
+        assert!(traffic_view(&ProfileRun::default(), 5, 1, 2).is_none());
+    }
+
+    fn manual_core_with_counters(state: RunState, total: u64, last_ms: u64, baseline: u64, on_since: u64) -> HubCore {
+        let own = wg_slot("slot-10801", 10801, "MY", "my-a", "p1", BrowserProvider::Manual);
+        let mut core = core_with(vec![loc("my-a", "MY", "Malaysia", 3)], vec![own]);
+        core.persisted.settings.browser_provider = BrowserProvider::Manual;
+        let metrics = Arc::new(crate::proxy_engine::ProxyMetrics::default());
+        metrics.total_connections.store(total, Ordering::Relaxed);
+        metrics.last_connection_ms.store(last_ms, Ordering::Relaxed);
+        let mut rt = running_runtime();
+        rt.proxy_handle = Some(crate::proxy_engine::RunningProxyHandle::for_test(metrics));
+        core.runtimes.insert("slot-10801".into(), rt);
+        let known = EgressInfo { exit_ip: "84.17.46.12".into(), isp_known: true, ..Default::default() };
+        core.profile_runs.insert(
+            run_key(BrowserProvider::Manual, "p1"),
+            ProfileRun { state, exit: Some(known), on_since_ms: Some(on_since), traffic_baseline: baseline, ..ProfileRun::default() },
+        );
+        core
+    }
+
+    #[test]
+    fn manual_card_shows_traffic_but_the_profile_is_never_called_protected() {
+        let core = manual_core_with_counters(RunState::On, 7, 1_020_000, 2, 1_000_000);
+        let v = build_profile_views_at(&core, 1_030_000);
+        let t = v.profiles[0].traffic.as_ref().expect("an On manual profile reports traffic");
+        assert_eq!((t.level, t.connections, t.last_seen_secs), (TrafficLevel::Seen, 5, Some(10)));
+        assert!(matches!(v.protection.level, ProtectionLevel::Unverified), "traffic seen must not upgrade Manual to protected");
+
+        let silent = manual_core_with_counters(RunState::On, 2, 0, 2, 1_000_000);
+        let v = build_profile_views_at(&silent, 1_000_000 + TRAFFIC_GRACE_MS);
+        assert_eq!(v.profiles[0].traffic.as_ref().unwrap().level, TrafficLevel::Silent);
+        assert!(matches!(v.protection.level, ProtectionLevel::Unverified), "silent is a warning only: protection level unchanged");
+    }
+
+    #[test]
+    fn traffic_only_for_an_on_profile_the_app_cannot_open() {
+        // Off / Preparing / Error: none.
+        for st in [RunState::Off, RunState::Preparing, RunState::Error] {
+            let v = build_profile_views_at(&manual_core_with_counters(st, 9, 1_020_000, 0, 1_000_000), 1_030_000);
+            assert!(v.profiles[0].traffic.is_none(), "{st:?} must not report traffic");
+        }
+        // AdsPower (can open, already proven at start): none even when On.
+        let v = build_profile_views_at(&core_with_one_run(RunState::On, None), 1_030_000);
+        assert!(v.profiles[0].traffic.is_none());
+        // Manual On but no listener to read counters from: none rather than a guess.
+        let own = wg_slot("slot-10801", 10801, "MY", "my-a", "p1", BrowserProvider::Manual);
+        let mut core = core_with(vec![loc("my-a", "MY", "Malaysia", 3)], vec![own]);
+        core.persisted.settings.browser_provider = BrowserProvider::Manual;
+        core.runtimes.insert("slot-10801".into(), running_runtime());
+        core.profile_runs.insert(
+            run_key(BrowserProvider::Manual, "p1"),
+            ProfileRun { state: RunState::On, on_since_ms: Some(1), ..ProfileRun::default() },
+        );
+        assert!(build_profile_views_at(&core, 2).profiles[0].traffic.is_none());
     }
 
     fn egress(status: LeakStatus, msg: &str) -> EgressCheckResult {

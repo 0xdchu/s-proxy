@@ -396,6 +396,11 @@ pub struct ProfileRun {
     pub port: u16,
     pub opened: bool,
     pub cancel: Arc<AtomicBool>,
+    /// Connections the slot's proxy had accepted when the run became On (s-proxy's own exit-IP
+    /// check is already counted here, so only later connections are the browser's).
+    pub traffic_baseline: u64,
+    /// Unix ms when the run became On (None until then).
+    pub on_since_ms: Option<u64>,
 }
 
 impl Default for ProfileRun {
@@ -409,6 +414,8 @@ impl Default for ProfileRun {
             port: 0,
             opened: false,
             cancel: Arc::new(AtomicBool::new(false)),
+            traffic_baseline: 0,
+            on_since_ms: None,
         }
     }
 }
@@ -495,7 +502,16 @@ pub fn apply_start_result(run: &mut ProfileRun, res: Result<StartOutcome, FlowEr
     }
 }
 
+/// Remember where the traffic counter stood when the run became On (call right after a start that
+/// ended On). Anything counted before this moment is s-proxy's own verification, not the browser.
+pub fn mark_traffic_start(run: &mut ProfileRun, connections_now: u64, now_ms: u64) {
+    run.traffic_baseline = connections_now;
+    run.on_since_ms = Some(now_ms);
+}
+
 pub fn apply_stop_result(run: &mut ProfileRun, res: Result<(), FlowError>) {
+    run.on_since_ms = None;
+    run.traffic_baseline = 0;
     run.step = None;
     run.exit = None;
     run.opened = false;
@@ -1095,6 +1111,23 @@ mod tests {
         assert!(!any_run_active(&runs), "an errored run is not active");
         assert!(begin_run(&mut runs, "adspower:p1").is_ok(), "retry is allowed after reconcile");
         assert!(any_run_active(&runs), "a starting run is active");
+    }
+
+    #[test]
+    fn traffic_start_is_marked_on_and_cleared_on_stop_and_restart() {
+        let mut runs = HashMap::new();
+        let key = run_key(BrowserProvider::Manual, "p1");
+        begin_run(&mut runs, &key).unwrap();
+        assert_eq!(runs[&key].on_since_ms, None, "a starting run has no traffic window yet");
+        let run = runs.get_mut(&key).unwrap();
+        mark_traffic_start(run, 7, 1_000);
+        assert_eq!((run.traffic_baseline, run.on_since_ms), (7, Some(1_000)));
+        apply_stop_result(run, Ok(()));
+        assert_eq!((run.traffic_baseline, run.on_since_ms), (0, None), "stop clears the window");
+        mark_traffic_start(run, 9, 5);
+        run.state = RunState::Error;
+        begin_run(&mut runs, &key).unwrap();
+        assert_eq!((runs[&key].traffic_baseline, runs[&key].on_since_ms), (0, None), "a retry starts a fresh window");
     }
 
     #[test]
