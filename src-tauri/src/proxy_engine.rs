@@ -43,16 +43,18 @@ pub struct ProxyMetrics {
     pub active_connections: AtomicUsize,
     pub total_connections: AtomicU64,
     pub bytes_transferred: AtomicU64,
-    /// Unix milliseconds of the most recent accepted connection (0 = none yet).
-    pub last_connection_ms: AtomicU64,
+    /// Connections that s-proxy itself made through this port (its own exit-IP checks). They are
+    /// counted in `total_connections` too; `external_connections` subtracts them.
+    pub internal_connections: AtomicU64,
 }
 
-/// Wall-clock milliseconds since the Unix epoch (0 if the clock is before it).
-pub fn unix_ms_now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
+impl ProxyMetrics {
+    /// Connections that did not come from s-proxy's own checks (the browser's, or any other program's).
+    pub fn external_connections(&self) -> u64 {
+        self.total_connections
+            .load(Ordering::Relaxed)
+            .saturating_sub(self.internal_connections.load(Ordering::Relaxed))
+    }
 }
 
 pub struct RunningProxyHandle {
@@ -806,7 +808,6 @@ pub async fn start_proxy_listener(
                     let m = Arc::clone(&metrics_clone);
                     m.active_connections.fetch_add(1, Ordering::Relaxed);
                     m.total_connections.fetch_add(1, Ordering::Relaxed);
-                    m.last_connection_ms.store(unix_ms_now(), Ordering::Relaxed);
 
                     tokio::spawn(async move {
                         if let Ok((up, down)) = handle_client(stream, upstream_clone).await {
@@ -898,33 +899,29 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn accepting_a_connection_counts_it_and_stamps_the_time() {
+    async fn accepting_a_connection_counts_it_and_internal_ones_are_subtracted() {
         let upstream = UpstreamConfig::UpstreamSocks5 {
             proxy_addr: SocketAddr::from(([127, 0, 0, 1], 9)),
             ipv6_leak_block: true,
         };
         let proxy = match start_proxy_listener(Ipv4Addr::LOCALHOST, 0, upstream).await {
             Ok(p) => p,
-            Err(e) if e.contains("ermission") => return,
             Err(e) => panic!("proxy listener should start: {e}"),
         };
-        assert_eq!(proxy.metrics.total_connections.load(Ordering::Relaxed), 0);
-        assert_eq!(proxy.metrics.last_connection_ms.load(Ordering::Relaxed), 0, "no connection yet");
-        let before = unix_ms_now();
-        let _client = match TcpStream::connect(proxy.listen_addr).await {
-            Ok(s) => s,
-            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => return,
-            Err(e) => panic!("unexpected connect error: {e}"),
-        };
-        for _ in 0..50 {
+        assert_eq!(proxy.metrics.external_connections(), 0);
+        let _client = TcpStream::connect(proxy.listen_addr).await.expect("connect to the listener");
+        for _ in 0..100 {
             if proxy.metrics.total_connections.load(Ordering::Relaxed) == 1 {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         assert_eq!(proxy.metrics.total_connections.load(Ordering::Relaxed), 1);
-        let stamped = proxy.metrics.last_connection_ms.load(Ordering::Relaxed);
-        assert!(stamped >= before && stamped <= unix_ms_now(), "stamp is the accept time");
+        assert_eq!(proxy.metrics.external_connections(), 1);
+        proxy.metrics.internal_connections.fetch_add(1, Ordering::Relaxed);
+        assert_eq!(proxy.metrics.external_connections(), 0, "s-proxy's own connection is not the browser's");
+        proxy.metrics.internal_connections.fetch_add(5, Ordering::Relaxed);
+        assert_eq!(proxy.metrics.external_connections(), 0, "never underflows");
         proxy.stop();
     }
 

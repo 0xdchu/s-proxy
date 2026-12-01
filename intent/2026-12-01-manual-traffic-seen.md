@@ -7,18 +7,22 @@ AdsPower profiles are proven at start (a new connection on the slot's port withi
 
 ## What it shows (only when the profile is On and the provider cannot open it)
 - **Waiting**: turned on less than 30 s ago, no connection since. "Waiting for traffic. Open the profile and use the proxy shown."
-- **Seen**: at least one connection reached the tunnel since turn-on: count and "last N s ago".
+- **Seen**: at least one connection reached this proxy's port since turn-on: the count. Neutral tone, never a green "success".
 - **Silent**: 30 s or more with no connection since turn-on. Amber warning: "No traffic yet. Is the profile open and set to this proxy?"
 
 ## Rules
-- The baseline is taken when the run becomes On, i.e. after s-proxy's own exit-IP verification (which also uses the port). Only later connections count.
+- Only connections that are not s-proxy's own count. `ProxyMetrics.internal_connections` records what s-proxy's own exit-IP checks (the start-up verification and the user's "Check IP" button) caused; `external_connections = total - internal`. A browser connection during such a check is discounted too, which can only hide traffic, never invent it. The same external count now feeds AdsPower's start-up proof of use (a "Check IP" press could previously have passed for the browser).
+- The baseline (external count) is taken when the run becomes On, in `finish_start`, under the same hub lock as the state change.
+- A restarted tunnel gets new counters from zero; the baseline remembers which counters it belongs to and is ignored for new ones.
+- The grace period uses the monotonic clock (`Instant`), not the wall clock.
+- Connections made before turn-on (a browser that was already open) are folded into the baseline and not counted; such a profile can show "silent" until it connects again.
 - It is evidence, not proof: one connection can be AdsPower's "Check proxy" button, and it says nothing about WebRTC/DNS or other connections. The UI says so in a tooltip. It never turns Manual into "protected"; the protection level is unchanged.
 - Silent is a warning only. It does not stop anything, change the protection level or touch the tunnel.
 - AdsPower-with-API profiles do not show it (already proven at open; idle would look like a false alarm).
 - Not persisted; resets when the profile is turned off. No new dependency, no state.json change.
 
 ## Contract change
-`ProfileCardView.traffic: Option<TrafficView> { level: waiting|seen|silent, connections, lastSeenSecs?, onForSecs }`; `ProxyMetrics.last_connection_ms`; `ProfileRun.{traffic_baseline,on_since_ms}`.
+`ProfileCardView.traffic: Option<TrafficView> { level: waiting|seen|silent, connections, onForSecs }`; `ProxyMetrics.internal_connections`; `ProfileRun.{traffic_baseline,on_since,traffic_source}`. No "last seen" time (it could not tell our own checks from the browser's).
 
 ## Proof
 Unit tests for the level computation (baseline excluded, restart, clock skew, last-seen older than turn-on), card test (only when On and cannot open), `cargo test`, clippy, `npm run build`, browser check with the mock for all three levels, independent review.

@@ -16,34 +16,32 @@ function StatusLine({ tone, pulse, children, title }: { tone: "neutral" | "succe
   );
 }
 
-function agoText(secs: number, t: ProfileT): string {
-  if (secs < 5) return t.agoNow;
-  if (secs < 60) return fmt(t.agoSeconds, { n: secs });
-  if (secs < 3600) return fmt(t.agoMinutes, { n: Math.floor(secs / 60) });
-  return fmt(t.agoHours, { n: Math.floor(secs / 3600) });
-}
-
-/** Evidence (not proof) that the browser reaches the tunnel: waiting / seen / silent. */
+/**
+ * A hint (not proof) that something connects to this proxy: waiting / seen / silent. Neutral tone on
+ * purpose: one connection can be any program, so it is never shown as a success. Outside the
+ * status live region (aria-live="off"), so a changing count is not announced on every poll.
+ */
 function TrafficLine({ traffic, t }: { traffic: TrafficView; t: ProfileT }) {
   if (traffic.level === "seen") {
     const count = traffic.connections === 1 ? t.connectionOne : fmt(t.connectionMany, { n: traffic.connections });
-    const ago = traffic.lastSeenSecs === null ? t.agoNow : agoText(traffic.lastSeenSecs, t);
     return (
-      <StatusLine tone="success" title={t.trafficTip}>
-        {fmt(t.trafficSeen, { count, ago })}
-      </StatusLine>
+      <div aria-live="off">
+        <StatusLine tone="neutral" title={t.trafficTip}>
+          {fmt(t.trafficSeen, { count })}
+        </StatusLine>
+      </div>
     );
   }
   if (traffic.level === "silent") {
     return (
-      <p className="pf-note is-warn" title={t.trafficTip}>
+      <p className="pf-note is-warn" title={t.trafficTip} aria-live="off">
         <ExclamationTriangleIcon aria-hidden="true" />
         <span>{fmt(t.trafficSilent, { secs: traffic.onForSecs })}</span>
       </p>
     );
   }
   return (
-    <p className="pf-note" title={t.trafficTip}>
+    <p className="pf-note" title={t.trafficTip} aria-live="off">
       <InfoCircledIcon aria-hidden="true" />
       <span>{t.trafficWaiting}</span>
     </p>

@@ -219,10 +219,9 @@ export type TrafficLevel = "waiting" | "seen" | "silent";
 
 export interface TrafficView {
   level: TrafficLevel;
-  /** Connections accepted since the profile was turned on (s-proxy's own check excluded). */
+  /** Connections accepted on this proxy port since the profile was turned on (s-proxy's own checks
+   * excluded). Any local program counts: a hint, not proof about the browser. */
   connections: number;
-  /** Seconds since the latest of those connections; null while there is none. */
-  lastSeenSecs: number | null;
   onForSecs: number;
 }
 

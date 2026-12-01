@@ -1240,7 +1240,7 @@ async fn check_slot_ip(
     state: State<'_, SharedHub>,
 ) -> Result<HubSnapshot, String> {
     let hub = Arc::clone(&state);
-    let (port, host_isp_ip, isp_ipv4) = {
+    let (port, host_isp_ip, isp_ipv4, metrics) = {
         let guard = hub.lock().map_err(|_| "State lock poisoned".to_string())?;
         let slot = guard
             .persisted
@@ -1266,13 +1266,14 @@ async fn check_slot_ip(
                     .find(|a| a.kind == AdapterKind::PrimaryIsp && a.status_up)
             })
             .map(|a| a.ipv4.clone());
-        (slot.port, guard.host_isp_ip.clone(), isp_ipv4)
+        (slot.port, guard.host_isp_ip.clone(), isp_ipv4, profile_runtime::slot_metrics(&guard, slot.port))
     };
 
     let check_res = tokio::task::spawn_blocking(move || {
         let isp = host_isp_ip
             .or_else(|| detect_host_isp_ip_with_interface_blocking(isp_ipv4.as_deref()));
-        let egress = check_slot_egress_blocking(port, isp.as_deref());
+        // The check goes through the slot's own port: record it as s-proxy's, not the browser's.
+        let egress = profile_runtime::counting_internal(metrics, || check_slot_egress_blocking(port, isp.as_deref()));
         (isp, egress)
     })
     .await

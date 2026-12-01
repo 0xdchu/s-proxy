@@ -53,9 +53,9 @@
   // ?traffic=seen (default: waiting 6 s, then seen) | silent (never, flips to silent after 10 s) | waiting (never leaves waiting)
   const TRAFFIC = q.get("traffic") || "seen";
   const traffic = (p) => { const s = Math.floor((Date.now() - (p.onAt || Date.now())) / 1000);
-    if (TRAFFIC === "waiting" || (TRAFFIC === "silent" && s < 10)) return { level: "waiting", connections: 0, lastSeenSecs: null, onForSecs: s };
-    if (TRAFFIC === "silent") return { level: "silent", connections: 0, lastSeenSecs: null, onForSecs: s };
-    return s < 6 ? { level: "waiting", connections: 0, lastSeenSecs: null, onForSecs: s } : { level: "seen", connections: 3 + Math.floor(s / 4), lastSeenSecs: s % 4, onForSecs: s }; };
+    if (TRAFFIC === "waiting" || (TRAFFIC === "silent" && s < 10)) return { level: "waiting", connections: 0, onForSecs: s };
+    if (TRAFFIC === "silent") return { level: "silent", connections: 0, onForSecs: s };
+    return s < 6 ? { level: "waiting", connections: 0, onForSecs: s } : { level: "seen", connections: 3 + Math.floor(s / 4), onForSecs: s }; };
   const snap = () => { const Ls = list(); const on = Ls.filter((p) => p.state === "on").length;
     const browser = provider === "manual" ? { provider, state: "ok", message: "" } : FAIL ? { provider, state: "error", message: "Cannot reach AdsPower Local API (AdsPower only offers it on paid plans)" } : { provider, state: "ok", message: "" };
     return { hostIspIp: "14.187.231.221", surfsharkAdapter: adapters[1], adapters, slots, locationsCount: locations.length, locations, providers,
