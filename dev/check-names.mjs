@@ -238,7 +238,7 @@ ok(names("BN").every((n) => / bin(ti)? /.test(n)), "BN: bin/binti");
 // Belgium is Flemish/Walloon, not Dutch: capitalised particle, no Dutch-only surnames.
 ok(!names("BE").some((n) => /\b(de Jong|van Dijk|van den Berg|de Vries)\b/.test(n)), "BE: Netherlands-only surnames leaked in");
 ok(names("BE").some((n) => /Peeters|Janssens|Maes/.test(n)), "BE: Flemish surnames missing");
-// Cyprus: Cypriot Greek spelling, with a small Turkish share.
+// Cyprus: Greek Cypriot spelling only (no verified Turkish-Cypriot data).
 ok(names("CY").some((n) => /Panayiotis/.test(n)) && !names("CY").some((n) => /Papadopoulos|Nikolaidis/.test(n)), "CY: Cypriot Greek spelling / no mainland-only surnames");
 
 // Vietnam: the middle name follows the sex (Thị / Văn ...), judged by hand-typed given-name sets.
