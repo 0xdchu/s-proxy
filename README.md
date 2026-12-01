@@ -35,6 +35,16 @@ Design: `intent/2026-11-30-profile-first-flow.md` (what/why) and `.plan.md` (use
 
 AdsPower's Local API is paid-only. Switch the Profile screen to **Thủ công / Manual**: add a profile (name + country), press **Bật** (tunnel + exit-IP check), then copy `socks5://127.0.0.1:<port>` into the browser profile's proxy settings by hand. s-proxy cannot prove that profile uses it, so the header never says "protected" in this mode; check the IP on `ipinfo.io` after opening the profile. Removing a manual profile only unlinks its slot; its port may be reused by the next profile of the same country, so update the proxy of the removed profile in your browser.
 
+## Install on macOS (Apple Silicon)
+
+The app is ad-hoc signed, not notarized (no Apple Developer ID). A DMG downloaded in a browser carries the quarantine flag and macOS reports "s-proxy is damaged". Install with `curl` instead, which sets no quarantine flag:
+
+```bash
+curl -fsSL https://github.com/0xdchu/s-proxy/releases/latest/download/install.sh | bash
+```
+
+The script (`scripts/install-macos.sh`) downloads the latest DMG, copies the app to `/Applications` and verifies its signature. It never uses `sudo`. Pin a version with `S_PROXY_VERSION=1.6.0`. Quit s-proxy first if it is running. Windows: use the `.exe`/`.msi` on the release page.
+
 ## UI stack
 
 React 19 + TypeScript with Radix Primitives (Dialog/AlertDialog, Select, Tabs, Tooltip, Toast, Switch, ToggleGroup, Progress, Collapsible), Radix Colors and Radix Icons, plain CSS files. English only for now. The UI only renders the `HubSnapshot` the Rust backend returns and invokes commands (`src/api.ts` is the single place that calls the backend). See `docs/UI.md` (components, rules, how to check a screen) and `docs/UI-port-brief.md`.
