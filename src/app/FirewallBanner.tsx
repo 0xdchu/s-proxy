@@ -77,7 +77,7 @@ export function FirewallBanner() {
     return (
       <div className="fw-line is-unknown" role="status">
         <InfoCircledIcon aria-hidden="true" />
-        <span>{t.unknown}</span>
+        <span className="fw-msg">{t.unknown}</span>
         {again}
       </div>
     );
@@ -88,7 +88,7 @@ export function FirewallBanner() {
     return (
       <div className="fw-line" role="status">
         <InfoCircledIcon aria-hidden="true" />
-        <span>{view.level === "not_installed" ? t.notInstalled : t.notConfigured}</span>
+        <span className="fw-msg">{view.level === "not_installed" ? t.notInstalled : t.notConfigured}</span>
         <Button size="sm" variant="secondary" onClick={() => void guide()}>
           {t.learnMore}
         </Button>
@@ -114,7 +114,7 @@ export function FirewallBanner() {
   return (
     <div className="fw-line is-active" role="status">
       <Dot tone="success" />
-      <span>{t.active}</span>
+      <span className="fw-msg">{t.active}</span>
     </div>
   );
 }
