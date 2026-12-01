@@ -4,6 +4,7 @@ import { ConfirmProvider, TipProvider, ToastProvider } from "../ui";
 import { HubProvider, useHub } from "./store";
 import { NavProvider, useNav, type Screen } from "./nav";
 import { SharedUiProvider } from "./shared-ui";
+import { FirewallGuardProvider } from "./firewallGuard";
 import { useT } from "../i18n";
 import { ProfileScreen } from "../screens/ProfileScreen";
 import { HubScreen } from "../screens/HubScreen";
@@ -114,7 +115,9 @@ export function App() {
           <ConfirmProvider>
             <NavProvider>
               <SharedUiProvider>
-                <Shell />
+                <FirewallGuardProvider>
+                  <Shell />
+                </FirewallGuardProvider>
               </SharedUiProvider>
             </NavProvider>
           </ConfirmProvider>

@@ -1,5 +1,14 @@
 import type { UiLanguage, FlowStep, FlowErrorKind } from "./types";
 
+type GuardProblemKey =
+  | "lulu_not_running"
+  | "extension_not_running"
+  | "lulu_disabled"
+  | "filter_not_enabled"
+  | "block_rule_missing"
+  | "block_rule_disabled"
+  | "allow_rule_overrides";
+
 export interface I18nStrings {
   tabs: {
     proxyHub: string;
@@ -9,6 +18,19 @@ export interface I18nStrings {
     gologinSync: string;
     settings: string;
     profiles: string;
+  };
+  firewall: {
+    problemTitle: string;
+    problemIntro: string;
+    problems: Record<GuardProblemKey, string>;
+    howToFix: string;
+    checkAgain: string;
+    checking: string;
+    active: string;
+    unknown: string;
+    notInstalled: string;
+    learnMore: string;
+    dismiss: string;
   };
   /** Short labels for the left rail (the rail is 76 px wide). */
   rail: {
@@ -334,6 +356,31 @@ export const DICTIONARY: Record<UiLanguage, I18nStrings> = {
       gologinSync: "Manual assign",
       settings: "Settings",
       profiles: "Profile",
+    },
+    firewall: {
+      problemTitle: "The firewall block is not in force",
+      problemIntro: "Right now a profile with a wrong or missing proxy setting could reach the internet with your real IP.",
+      problems: {
+        lulu_not_running: "LuLu is not running. Open LuLu from Applications.",
+        extension_not_running: "LuLu's system extension is not running. Open LuLu and approve the extension in System Settings.",
+        lulu_disabled: "LuLu is switched off. Turn it on from its menu bar icon.",
+        filter_not_enabled:
+          "macOS has not approved LuLu's network filter. Allow \"filter network content\" (System Settings, Network Extensions), or quit and reopen LuLu to see the prompt again.",
+        block_rule_missing: "No block rule covers the AdsPower browser folder. Add it as the guide shows.",
+        block_rule_disabled: "The block rule for the AdsPower browser folder is switched off in LuLu.",
+        allow_rule_overrides: "An Allow rule inside the AdsPower browser folder overrides the block. Delete it in LuLu, Rules.",
+      },
+      howToFix: "How to fix",
+      checkAgain: "Check again",
+      checking: "Checking...",
+      active:
+        "Firewall guard on: LuLu is running and the AdsPower browser may only reach this Mac. This reads LuLu's settings; it is not a live test.",
+      unknown:
+        "The firewall guard could not be verified (a LuLu or macOS file could not be read, or the AdsPower folder was not found). Test with a profile that has no proxy: it must not load pages.",
+      notInstalled:
+        "Optional: a firewall such as LuLu can stop the AdsPower browser from reaching the internet except through s-proxy.",
+      learnMore: "Read the guide",
+      dismiss: "Dismiss",
     },
     rail: {
       profiles: "Profile",

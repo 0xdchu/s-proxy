@@ -1,3 +1,4 @@
+import { FirewallBanner } from "../app/FirewallBanner";
 import {
   CheckCircledIcon,
   CrossCircledIcon,
@@ -151,6 +152,7 @@ export function StatusScreen() {
 
   return (
     <div className="st-page">
+      <FirewallBanner />
       <Card className={`st-verdict is-${verdict}`} role="status">
         <div className="st-verdict-icon" aria-hidden="true">
           {verdictIcon}

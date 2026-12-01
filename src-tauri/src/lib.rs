@@ -2,6 +2,7 @@ pub mod adspower;
 pub mod browser_profiles;
 pub mod gologin;
 pub mod profile_flow;
+pub mod firewall_guard;
 pub mod profile_runtime;
 pub mod providers;
 pub mod proxy_engine;
@@ -1633,6 +1634,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_hub_snapshot,
+            firewall_guard::firewall_guard_status,
             refresh_system_state,
             save_settings,
             set_security_toggle,
