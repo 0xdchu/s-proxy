@@ -4,7 +4,7 @@ s-proxy verifies the tunnel **before** a profile opens, but it cannot *force* th
 
 This guide uses **LuLu** (free, open source, Objective-See). Little Snitch can do the same with its own rules; it is not covered here.
 
-> Evidence level: first written from LuLu's published source (GitHub `objective-see/LuLu`, `master`, read 2026-12-01), then **run on the author's Mac on 2026-12-01** (macOS 27.3, LuLu 4.6.0, AdsPower Global kernel `chrome_158`). Results: a profile with no proxy could not load any page (`ERR_INVALID_HANDLE`); a profile using s-proxy's `socks5://127.0.0.1:<port>` loaded pages, and its browser held only loopback connections (62 to the s-proxy port, none elsewhere). WebRTC was **not** confirmed at the time of writing. Step 6 is still a test you must run on your own Mac; do not trust the setup until it passes.
+> Evidence level: first written from LuLu's published source (GitHub `objective-see/LuLu`, `master`, read 2026-12-01), then **run on the author's Mac on 2026-12-01** (macOS 27.3, LuLu 4.6.0, AdsPower Global kernel `chrome_158`). Results: a profile with no proxy could not load any page (`ERR_INVALID_HANDLE`); a profile using s-proxy's `socks5://127.0.0.1:<port>` loaded pages, and its browser held only loopback connections (62 to the s-proxy port, none elsewhere). The IP ipinfo.io showed inside that browser (Indonesia / Jakarta) was identical to the exit IP measured through the s-proxy port from the shell, and browserleaks.com/webrtc reported "No Leak" with no local or public candidate. That WebRTC result cannot tell the firewall apart from AdsPower's own WebRTC setting: both would give it. Step 6 is still a test you must run on your own Mac; do not trust the setup until it passes.
 
 ## What the source says (why these rules work)
 
