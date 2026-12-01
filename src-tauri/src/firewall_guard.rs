@@ -137,9 +137,15 @@ fn directory_prefix(path: &str) -> Option<&str> {
     }
 }
 
-/// The AdsPower browser's signing identifier is `com.adspower.SunBrowser` (and helpers below it).
+/// The vendor's Apple team id as it appears in a LuLu key (`<signing id>:<authority> (TEAMID)`).
+const ADSPOWER_TEAM_ID: &str = "(Y28UF294S5)";
+
+/// The AdsPower browser's signing identifier is `com.adspower.SunBrowser` (and helpers below it); the
+/// kernel folder also holds `chromedriver`, signed by the same team. Anything the vendor signed that is
+/// not the AdsPower app itself (`com.adspower.global*`) counts as a kernel program.
 fn looks_like_the_kernel_key(key: &str) -> bool {
     key.to_ascii_lowercase().contains("sunbrowser")
+        || (key.contains(ADSPOWER_TEAM_ID) && !key.starts_with("com.adspower.global"))
 }
 
 /// Could this enabled Allow rule apply to a process in the kernel folder, and win or tie with the block?
@@ -415,6 +421,65 @@ pub fn check_blocking() -> FirewallGuardView {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Tray: the warning must reach a user whose window is closed
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrayState {
+    Active,
+    Warning,
+    Unknown,
+    NotSet,
+}
+
+/// One line for the tray menu.
+pub fn tray_line(view: &FirewallGuardView, relied: bool) -> (TrayState, &'static str) {
+    match view.level {
+        GuardLevel::Problem => (TrayState::Warning, "WARNING: firewall block not in force (open s-proxy)"),
+        GuardLevel::Active => (TrayState::Active, "Firewall guard: on (settings check, not a live test)"),
+        GuardLevel::Unknown => (TrayState::Unknown, "Firewall guard: cannot verify"),
+        // Quiet for someone who never used the block; a warning once a block rule was seen here.
+        GuardLevel::NotConfigured | GuardLevel::NotInstalled | GuardLevel::NotApplicable => {
+            if relied {
+                (TrayState::Warning, "WARNING: firewall block gone (open s-proxy)")
+            } else {
+                (TrayState::NotSet, "Firewall guard: not set up (optional)")
+            }
+        }
+    }
+}
+
+/// Remember (for this run) that the user relies on the block: a covering block rule was seen.
+pub fn relied_after(previous: bool, level: GuardLevel) -> bool {
+    previous || matches!(level, GuardLevel::Active | GuardLevel::Problem)
+}
+
+/// Refresh the tray menu line and tooltip every 20 s, whether or not the window is open.
+#[cfg(target_os = "macos")]
+pub fn spawn_tray_watch(app: tauri::AppHandle, item: tauri::menu::MenuItem<tauri::Wry>, tray_id: &'static str, default_tooltip: &'static str) {
+    tauri::async_runtime::spawn(async move {
+        let mut relied = false;
+        loop {
+            let view = tokio::task::spawn_blocking(check_blocking)
+                .await
+                .unwrap_or_else(|_| FirewallGuardView::plain(GuardLevel::Unknown));
+            relied = relied_after(relied, view.level);
+            let (state, text) = tray_line(&view, relied);
+            let _ = item.set_text(text);
+            if let Some(tray) = app.tray_by_id(tray_id) {
+                let tooltip = if state == TrayState::Warning {
+                    format!("{default_tooltip} - {text}")
+                } else {
+                    default_tooltip.to_string()
+                };
+                let _ = tray.set_tooltip(Some(tooltip));
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(20)).await;
+        }
+    });
+}
+
 #[tauri::command]
 pub async fn firewall_guard_status() -> Result<FirewallGuardView, String> {
     tokio::task::spawn_blocking(check_blocking).await.map_err(|e| format!("Firewall check failed: {e}"))
@@ -607,6 +672,48 @@ mod tests {
         let mut other = rule("/somewhere/else/Other", false);
         other.key = "com.vendor.other".into();
         assert_eq!(evaluate(&with_rules(vec![block_rule(), other])).level, GuardLevel::Active);
+    }
+
+    #[test]
+    fn anything_the_vendor_signed_counts_as_the_kernel_but_the_adspower_app_does_not() {
+        let team = "(Y28UF294S5)";
+        // chromedriver lives in the kernel folder; an Allow for it stored elsewhere must still count.
+        let mut chromedriver = rule("/old/chromedriver", false);
+        chromedriver.key = format!("org.chromium.chromedriver:Developer ID Application: Zhiqiang Sun {team}");
+        assert_eq!(problems_of(&with_rules(vec![block_rule(), chromedriver])), vec![GuardProblem::AllowRuleOverrides]);
+        // The real AdsPower app and its helper (keys as seen on a real Mac) are fine.
+        let mut app = allow_app();
+        app.key = format!("com.adspower.global:Developer ID Application: Zhiqiang Sun {team}");
+        let mut helper = rule("/Applications/AdsPower Global.app/Contents/Frameworks/AdsPower Global Helper.app", false);
+        helper.key = format!("com.adspower.global.helper:Developer ID Application: Zhiqiang Sun {team}");
+        assert_eq!(evaluate(&with_rules(vec![block_rule(), app, helper])).level, GuardLevel::Active);
+        // Another vendor's key is unrelated.
+        let mut other = rule("/x/other", false);
+        other.key = "com.other.app:Developer ID Application: Someone Else (ABCDE12345)".into();
+        assert_eq!(evaluate(&with_rules(vec![block_rule(), other])).level, GuardLevel::Active);
+    }
+
+    #[test]
+    fn tray_line_warns_only_when_it_matters() {
+        let v = |level| FirewallGuardView { level, problems: vec![], kernel_dir: String::new() };
+        assert_eq!(tray_line(&v(GuardLevel::Problem), false).0, TrayState::Warning);
+        assert_eq!(tray_line(&v(GuardLevel::Active), false).0, TrayState::Active);
+        assert_eq!(tray_line(&v(GuardLevel::Unknown), true).0, TrayState::Unknown, "unreadable is never shown as active or as ok");
+        // Never set up: quiet. Once relied on: the same level is a warning.
+        for level in [GuardLevel::NotConfigured, GuardLevel::NotInstalled, GuardLevel::NotApplicable] {
+            assert_eq!(tray_line(&v(level), false).0, TrayState::NotSet, "{level:?}");
+            assert_eq!(tray_line(&v(level), true).0, TrayState::Warning, "{level:?}");
+        }
+        assert!(tray_line(&v(GuardLevel::Active), false).1.contains("not a live test"));
+    }
+
+    #[test]
+    fn reliance_is_remembered_once_a_block_rule_was_seen() {
+        assert!(!relied_after(false, GuardLevel::NotConfigured));
+        assert!(!relied_after(false, GuardLevel::Unknown));
+        assert!(relied_after(false, GuardLevel::Active));
+        assert!(relied_after(false, GuardLevel::Problem));
+        assert!(relied_after(true, GuardLevel::NotInstalled), "stays remembered");
     }
 
     #[test]

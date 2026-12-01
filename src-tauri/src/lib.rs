@@ -1493,6 +1493,9 @@ fn show_main_window(app: &AppHandle) {
     }
 }
 
+const TRAY_ID: &str = "main-tray";
+const TRAY_TOOLTIP: &str = "s-proxy — Surfshark & GoLogin Proxy Hub";
+
 fn setup_tray(app: &AppHandle, hub: SharedHub) -> tauri::Result<()> {
     let open_item = MenuItem::with_id(app, "open", "Open s-proxy Hub", true, None::<&str>)?;
     let stop_all_item = MenuItem::with_id(
@@ -1505,15 +1508,23 @@ fn setup_tray(app: &AppHandle, hub: SharedHub) -> tauri::Result<()> {
     let sep = PredefinedMenuItem::separator(app)?;
     let quit_item = MenuItem::with_id(app, "quit", "Quit s-proxy", true, None::<&str>)?;
 
+    // macOS: a disabled first line shows the firewall guard even when the window is closed.
+    #[cfg(target_os = "macos")]
+    let fw_item = MenuItem::with_id(app, "fw_status", "Firewall guard: checking...", false, None::<&str>)?;
+    #[cfg(target_os = "macos")]
+    let fw_sep = PredefinedMenuItem::separator(app)?;
+    #[cfg(target_os = "macos")]
+    let menu = Menu::with_items(app, &[&fw_item, &fw_sep, &open_item, &stop_all_item, &sep, &quit_item])?;
+    #[cfg(not(target_os = "macos"))]
     let menu = Menu::with_items(app, &[&open_item, &stop_all_item, &sep, &quit_item])?;
     let icon = app
         .default_window_icon()
         .cloned()
         .expect("default window icon must exist");
 
-    TrayIconBuilder::new()
+    TrayIconBuilder::with_id(TRAY_ID)
         .icon(icon)
-        .tooltip("s-proxy — Surfshark & GoLogin Proxy Hub")
+        .tooltip(TRAY_TOOLTIP)
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(move |app_handle, event| match event.id().as_ref() {
@@ -1542,6 +1553,9 @@ fn setup_tray(app: &AppHandle, hub: SharedHub) -> tauri::Result<()> {
             }
         })
         .build(app)?;
+
+    #[cfg(target_os = "macos")]
+    firewall_guard::spawn_tray_watch(app.clone(), fw_item, TRAY_ID, TRAY_TOOLTIP);
 
     Ok(())
 }
