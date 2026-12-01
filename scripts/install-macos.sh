@@ -35,7 +35,12 @@ case "$VERSION" in
   *) die "could not determine the version (got '$VERSION')." ;;
 esac
 
-if pgrep -f "$DEST_DIR/$APP_NAME/Contents/MacOS/" >/dev/null 2>&1; then
+# Is the app itself running? Match only a process whose command line STARTS with the app's binary
+# path. An unanchored `pgrep -f` also matched any wrapper whose arguments merely mention the path
+# (a terminal tool, `ps | grep`, a script) and refused to install for no reason.
+regex_escape() { printf '%s' "$1" | sed -e 's/[][\\.*^$+?(){}|/]/\\&/g'; }
+APP_BIN_PREFIX="$(regex_escape "$DEST_DIR/$APP_NAME/Contents/MacOS/")"
+if pgrep -f "^${APP_BIN_PREFIX}" >/dev/null 2>&1; then
   die "s-proxy is running. Quit it from the tray icon (Quit), then run this again."
 fi
 
